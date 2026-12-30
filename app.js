@@ -1,10 +1,10 @@
 'use strict';
 /* Слева плохо, справа отлично. Коды 0, 2, 3 старые, поэтому прежние записи не меняются */
-const LEVEL=[['3','Очень плохо','no'],['2','Плохо','no'],['0','Нормально','mid'],['5','Хорошо','ok'],['4','Отлично','ok']];
-const levelOf=v=>v==='1'?['1','Урчал живот','test']:LEVEL.find(l=>l[0]===v)||['','Ждёт ответа','wait'];
-const STATUS={ok:'Можно',test:'Проверить',no:'Пока нет'};
+const LEVEL=[['3','Очень нехорошо','no'],['2','Нехорошо','no'],['0','Нормально','mid'],['5','Хорошо','ok'],['4','Очень хорошо','ok']];
+const levelOf=v=>v==='1'?['1','Урчал живот','test']:LEVEL.find(l=>l[0]===v)||['','Ждёт отзыва','wait'];
+const STATUS={ok:'Можно',test:'Проверяем',no:'Пока нет'};
 const SYM=['урчание','боль','вздутие','диарея','тошнота','тяжесть','изжога'];
-const TASTE=[['yes','Вкусно'],['mid','Нормально'],['no','Не вкусно']],MOOD=[['good','Хорошее'],['mid','Обычное'],['bad','Плохое']],MAXPIC=4;
+const TASTE=[['top','Очень вкусно'],['yes','Вкусно'],['mid','Нормально'],['low','Так себе'],['no','Не вкусно']],MOOD=[['good','Хорошее'],['mid','Обычное'],['bad','Плохое']],MAXPIC=4;
 const CTX=['стресс','плохой сон','устал','тревога','ссора','экзамен','болезнь','месячные','пропуск еды','ел второпях','переел','острое','жирное','кофе натощак','газировка','алкоголь','таблетка от боли','антибиотик','новое лекарство','мало воды','тренировка','дорога','жара'];
 const $=id=>document.getElementById(id),app=$('app'),msg=$('msg'),sheet=$('sheet');
 const KINDS=[['meat','Мясо'],['fish','Рыба'],['dairy','Молочное'],['grain','Крупы и макароны'],['veg','Овощи'],['fruit','Фрукты'],['bread','Хлеб и выпечка'],['sweet','Сладкое']];
@@ -23,7 +23,7 @@ const uid=()=>crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+'-'+
 const pad=n=>String(n).padStart(2,'0'),iso=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
 const norm=s=>s.trim().toLowerCase().replace(/ё/g,'е');
 const person=id=>data.people.find(p=>p.id===id),mine=list=>data[list].filter(x=>x.owner===who),own=()=>who===me;
-function blank(){const d=new Date();return{id:uid(),date:iso(d),time:pad(d.getHours())+':'+pad(d.getMinutes()),food:'',level:'',symptoms:'',after:'',context:'',note:'',taste:'',mood:'',full:'',energy:'',power:'',lasted:'',photos:'',fresh:[],owner:me,isNew:true}}
+function blank(){const d=new Date();return{id:uid(),date:iso(d),time:pad(d.getHours())+':'+pad(d.getMinutes()),food:'',level:'',symptoms:'',after:'',context:'',note:'',taste:'',mood:'',full:'',energy:'',power:'',lasted:'',rated:'',photos:'',fresh:[],owner:me,isNew:true}}
 function dayName(s){const [y,m,d]=s.split('-').map(Number),x=new Date(y,m-1,d),y1=new Date();y1.setDate(y1.getDate()-1);return s===iso(new Date())?'Сегодня':s===iso(y1)?'Вчера':x.toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long'})}
 function el(t,p,...kids){const n=document.createElement(t);for(const k in p||{}){if(k==='on')n.onclick=p.on;else if(k==='text')n.textContent=p.text;else n.setAttribute(k,p[k])}n.append(...kids.filter(x=>x!=null));return n}
 const btn=(cls,text,on)=>el('button',{class:cls,type:'button',text,on});
@@ -46,35 +46,22 @@ function flush(){clearTimeout(again);if(flying||!token)return flying;flying=(asy
       catch(e){q.sent=0;if(!token)return;if(e.net){again=setTimeout(flush,15000);break}q.err=e.message;say('Не сохранилось: '+e.message)}saveQueue();cache();calm()}saveQueue();calm()})().finally(()=>flying=null);return flying}
 const cache=()=>me&&token&&keep('cache',JSON.stringify(data));
 /* Не перерисовывать под пальцем: иначе нажатие теряется */
-function calm(){if(hold||sheet.open||$('cam').open||/search|range/.test(document.activeElement?.type||'')&&document.activeElement.isConnected&&hold){late=true;return}late=false;draw()}
+/* И пока человек пишет: иначе пропадёт текст */
+function calm(){const a=document.activeElement;if(hold||sheet.open||$('cam').open||a&&app.contains(a)&&a.matches('input[type=text]')&&tab!=='enter'){late=true;return}late=false;draw()}
 const lift=()=>setTimeout(()=>{hold=0;if(late)calm()},350);
 document.addEventListener('pointerdown',()=>hold=1,true);['pointerup','pointercancel'].forEach(t=>document.addEventListener(t,lift,true));
-addEventListener('online',()=>flush());
+app.addEventListener('focusout',lift);addEventListener('online',()=>flush());
 const ids=e=>e.photos?e.photos.split(','):[];
 async function loadPics(root){const need=[...root.querySelectorAll('img[data-pic]')];need.forEach(i=>{if(pics[i.dataset.pic])i.src=pics[i.dataset.pic]});
   const miss=[...new Set(need.map(i=>i.dataset.pic).filter(x=>!pics[x]))].slice(0,12);if(!miss.length)return;
   try{(await call('photos',{ids:miss})).forEach(p=>pics[p.id]=p.data);need.forEach(i=>{if(pics[i.dataset.pic])i.src=pics[i.dataset.pic]})}catch(e){}}
 
-const tapEntry=e=>ids(e).length&&e.owner===me?openMeal(e.id):openEntry(Object.assign({},e,{fresh:[]}));
+const tapEntry=e=>e.owner===me?openMeal(e.id):openEntry(Object.assign({},e,{fresh:[]}));
 function entryRow(e){const q=waiting(e.id);return el('button',{class:'row',type:'button',on:()=>tapEntry(e)},ids(e)[0]?el('img',{class:'mini',alt:'','data-pic':ids(e)[0]}):null,
   el('span',{},el('span',{class:'t',text:e.food}),el('span',{class:'s',text:[e.time,itemsOf(e).length&&int(sum(itemsOf(e)).k)+' ккал',pains(e),e.symptoms&&afterText(e.after),label(TASTE,e.taste),label(FULL,e.full),e.context,q&&(q.err?'Не отправлено: '+q.err:'Отправляется…')].filter(Boolean).join(' · ')})),mark(e))}
 const mark=e=>{const l=levelOf(e.level);return el('span',{class:'pill '+l[2]},miniFace(e.level),l[1])};
-/* Самочувствие: пять кнопок и ползунок показывают одно и то же */
+/* Самочувствие: код → место на полоске */
 const FACE={'3':0,'2':25,'0':50,'5':75,'4':100},near=x=>LEVEL[Math.round(x/25)][0];
-function feelBox(o,k,after){const NS='http://www.w3.org/2000/svg',s=(t,p)=>{const n=document.createElementNS(NS,t);for(const a in p)n.setAttribute(a,p[a]);return n};
-  const uidf='f'+Math.random().toString(36).slice(2,8),face=s('svg',{viewBox:'0 0 80 80',class:'face soft9','aria-hidden':'true'}),grad=s('radialGradient',{id:uidf,cx:'38%',cy:'30%',r:'75%'}),mouth=s('path',{}),eyes=[s('path',{}),s('path',{})],cheeks=[s('ellipse',{cx:19,cy:46,rx:6,ry:4,class:'ck'}),s('ellipse',{cx:61,cy:46,rx:6,ry:4,class:'ck'})];grad.append(s('stop',{offset:'0',class:'g1'}),s('stop',{offset:'1',class:'g2'}));face.append(grad,s('circle',{cx:40,cy:40,r:37,style:'fill:url(#'+uidf+')'}),...cheeks,...eyes,mouth);
-  const word=el('b',{class:'word','aria-live':'polite'}),range=el('input',{type:'range',min:0,max:100,step:1,'aria-label':'Самочувствие'}),row=el('div',{class:'five',role:'group','aria-label':'Как самочувствие?'}),box=el('div',{class:'feel'},el('div',{class:'mood'},face,word),range,row);
-  const look=(x,set)=>{const y=53,c=(x-50)*.22,h=set?Math.max(0,(x-60)/40):0,sad=set?Math.max(0,(40-x)/40):0;mouth.setAttribute('d','M27 '+(y-c/2)+' C33 '+(y+c*.75)+' 47 '+(y+c*.75)+' 53 '+(y-c/2));/* Глаза: точка, радость поднимает дугу, грусть опускает края */
-    eyes.forEach((e,i)=>{const m=i?52:28,w=1+h*5,up=h*5,d=sad*2.5*(i?1:-1);e.setAttribute('d','M'+(m-w)+' '+(34+up/2-d)+' Q'+m+' '+(34-up)+' '+(m+w)+' '+(34+up/2+d))});cheeks.forEach(k=>k.style.opacity=h*.55);const v=near(x),i=LEVEL.findIndex(l=>l[0]===v);
-    box.style.setProperty('--h',Math.round(4+x*1.360));box.classList.toggle('set',!!set);word.textContent=set?LEVEL[i][1]:'Нажми или потяни';range.setAttribute('aria-valuetext',set?LEVEL[i][1]:'не выбрано');[...row.children].forEach((b,n)=>b.setAttribute('aria-pressed',!!set&&n===i))};
-  const set=v=>{const was=o[k];o[k]=v;if(was!==v&&after)after(v)};
-  let anim;const go=(to)=>{cancelAnimationFrame(anim);const from=Number(range.value),t0=performance.now(),slow=!matchMedia('(prefers-reduced-motion:reduce)').matches;const step=t=>{const p=slow?Math.min(1,(t-t0)/260):1,x=from+(to-from)*(1-Math.pow(1-p,3));range.value=x;look(x,true);if(p<1)anim=requestAnimationFrame(step)};step(performance.now())};
-  LEVEL.forEach(([v,t])=>row.append(btn('',t,()=>{set(v);go(FACE[v])})));
-  range.oninput=()=>{cancelAnimationFrame(anim);const x=Number(range.value);look(x,true);set(near(x))};range.onchange=()=>go(FACE[near(Number(range.value))]);
-  const x=o[k] in FACE?FACE[o[k]]:50;range.value=x;look(x,o[k] in FACE);return box}
-const asks={};
-function askCard(e){const o=asks[e.id]||(asks[e.id]={level:''}),go=btn('big','Сохранить',()=>{delete asks[e.id];const next=Object.assign({},e,{level:o.level});enqueue('saveEntry','entries',next);draw();if(o.level==='2'||o.level==='3')openRate(next);else say('Записано: '+levelOf(o.level)[1].toLowerCase())});go.disabled=!o.level;
-  return el('div',{class:'ask'},el('span',{class:'t',text:e.food}),el('span',{class:'s',text:dayName(e.date)+', '+e.time}),feelBox(o,'level',()=>go.disabled=false),go,btn('link','Оценить подробнее',()=>openRate(Object.assign({},e,{level:o.level}))))}
 
 /* Калории: если продукты ещё не сохранены в записи, оцениваем по названию */
 function itemsOf(e){if(e.items)try{return JSON.parse(e.items)}catch(x){}return e.items===undefined||e.items===''?parseFood(e.food).items:[]}
@@ -88,14 +75,7 @@ function count(key,to,unit){const n=el('b',{class:'num'}),from=last['n'+key]??0,
 let day=iso(new Date()),today0=day,page=0,eaten=recall('eaten')==='1';
 const dayOf=n=>{const d=new Date();d.setDate(d.getDate()+n);return d};
 function streak(){const days=new Set(mine('entries').map(e=>e.date));let n=0,i=days.has(iso(new Date()))?0:-1;while(days.has(iso(dayOf(i)))){n++;i--}return n}
-const total=d=>sum(mine('entries').filter(e=>e.date===d).flatMap(itemsOf));
-/* Напитки за день. Ориентир: EFSA, 2 л воды в день женщинам и 2,5 мужчинам вместе с едой, на питьё остаётся примерно 80 % */
-const drunk=()=>(data.water||[]).find(w=>w.owner===who&&w.date===day),sips=[];
-function waterCard(){if(!Array.isArray(data.water))return null;const aim={f:1600,m:2000}[person(who)?.sex]||1800,box=el('div',{class:'card water'});
-  const set=ml=>{const d=day,w=Object.assign({id:'w'+d+'-'+me,date:d},drunk(),{ml:String(Math.min(10000,Math.max(0,ml)))});enqueue('saveWater','water',w);paint()},have=()=>+(drunk()?.ml||0),add=n=>{sips.push([day,n]);set(have()+n)};let own2=false;
-  const paint=()=>{const ml=have(),i=own2?el('input',{type:'text',inputmode:'numeric','aria-label':'Сколько миллилитров',placeholder:'мл'}):null,ok=()=>{const v=Math.round(+i.value.replace(',','.'));if(!(v>0&&v<=3000))return say('Напиши от 1 до 3000 мл');own2=false;add(v)};if(i)i.onkeydown=e=>{if(e.key==='Enter')ok()};
-    box.replaceChildren(el('div',{class:'wt'},ico('cup'),el('span',{},el('b',{text:int(ml)+' мл'}),el('span',{class:'s',text:'выпито, ориентир '+int(aim)+' мл'})),own()&&ml?el('button',{type:'button',class:'undo','aria-label':'Убрать последнее',text:'↶',on:()=>{const k=sips.length-1,n=k>=0&&sips[k][0]===day?sips.pop()[1]:Math.min(100,ml);set(ml-n)}}):''),el('div',{class:'load','aria-hidden':'true'},el('i',{style:'width:'+Math.min(100,ml/aim*100)+'%'})),
-      own()?el('div',{class:'chips'},...own2?[i,btn('','Добавить',ok)]:[...[200,330,500].map(n=>btn('','+ '+n,()=>add(n))),btn('','Другое',()=>{own2=true;paint();box.querySelector('input').focus()})]):'')};paint();return box}
+const total=d=>sum([...mine('entries').filter(e=>e.date===d).flatMap(itemsOf),...drinkList(drinkRow(who,d))]);
 function week(goal){const box=el('div',{class:'week',role:'group','aria-label':'День'});for(let i=-6;i<=0;i++){const d=dayOf(i),k=iso(d),has=mine('entries').some(e=>e.date===k),b=el('button',{type:'button','aria-pressed':k===day,'aria-label':dayName(k)+(has?', есть записи':''),on:()=>{day=k;draw()}},el('span',{text:d.toLocaleDateString('ru-RU',{weekday:'short'})}),ring('w'+who+k,has?(goal?total(k).k/goal:1):0,has?'':'none',el('i',{text:String(d.getDate())})));box.append(b)}return box}
 function pages(p,t,list){const goal=+p.kcal||0,g=k=>+p[k]||0,flip=()=>{eaten=!eaten;keep('eaten',eaten?'1':'');draw()};
   const show=(x,want,have=Math.round(x))=>!want||eaten?[have,'']:have<=want?[want-have,'осталось']:[have-want,'сверх нормы'],a=show(t.k,goal);
@@ -106,25 +86,26 @@ function pages(p,t,list){const goal=+p.kcal||0,g=k=>+p[k]||0,flip=()=>{eaten=!ea
   const box=el('div',{class:'pages',tabindex:'0','aria-label':'Калории и самочувствие, листать вбок'},el('div',{class:'pg'},main,three),second),dots=el('div',{class:'dots'},...[0,1].map(i=>{const b=el('button',{type:'button','aria-label':i?'Самочувствие':'Калории',on:()=>box.scrollTo({left:i*box.clientWidth,behavior:still()?'auto':'smooth'})});return b}));
   const mark=()=>[...dots.children].forEach((b,i)=>b.setAttribute('aria-pressed',i===page));box.onscroll=()=>{const n=Math.round(box.scrollLeft/Math.max(1,box.clientWidth));if(n!==page){page=n;mark()}};mark();requestAnimationFrame(()=>{if(page)box.scrollLeft=page*box.clientWidth});return[box,dots]}
 function faceOf(x){const c=x===null?0:(x-50)*.24,y=52+((x??50)-50)*.02,s=el('span',{class:'feel'+(x===null?'':' set'),style:'margin:0;--h:'+Math.round(4+(x??50)*1.36),'aria-hidden':'true'});s.innerHTML='<svg viewBox="0 0 80 80" class="face big2"><circle cx="40" cy="40" r="37"/><ellipse cx="28" cy="32" rx="4" ry="5"/><ellipse cx="52" cy="32" rx="4" ry="5"/><path d="M24 '+(y-c/2)+' Q40 '+(y+c)+' 56 '+(y-c/2)+'"/></svg>';return s}
-function meal(e){const t=sum(itemsOf(e)),q=waiting(e.id),pic=ids(e)[0];return el('button',{class:'meal',type:'button','data-id':e.id,on:()=>tapEntry(e)},pic?el('img',{alt:'','data-pic':pic}):el('span',{class:'nopic'},ico('plate')),
-  el('span',{class:'in'},el('span',{class:'hd'},el('span',{class:'t',text:e.food}),el('span',{class:'tm',text:e.time})),el('span',{class:'kc'},ico('apple'),el('b',{text:itemsOf(e).length?int(t.k)+' ккал':'калории не указаны'})),itemsOf(e).length?el('span',{class:'mc'},...MAC.map(([k,w,n])=>el('span',{class:'m-'+k,'aria-label':n+' '+int(t[k])+' г'},ico(k),int(t[k])+' г'))):null,el('span',{class:'ft'},mark(e),!q&&e.symptoms?el('span',{class:'s cut',text:e.symptoms}):null,q?el('span',{class:'s',text:q.err?'Не отправлено: '+q.err:'Отправляется…'}):null)))}
+function meal(e){const t=sum(itemsOf(e)),q=waiting(e.id),pic=ids(e)[0],card=el('button',{class:'meal',type:'button','data-id':e.id,on:()=>tapEntry(e)},pic?el('img',{alt:'','data-pic':pic}):el('span',{class:'nopic'},ico('plate')),
+  el('span',{class:'in'},el('span',{class:'hd'},el('span',{class:'t',text:e.food}),el('span',{class:'tm',text:e.time})),el('span',{class:'kc'},ico('apple'),el('b',{text:itemsOf(e).length?int(t.k)+' ккал':'калории не указаны'})),itemsOf(e).length?el('span',{class:'mc'},...MAC.map(([k,w,n])=>el('span',{class:'m-'+k,'aria-label':n+' '+int(t[k])+' г'},ico(k),int(t[k])+' г'))):null,own()&&!q?null:el('span',{class:'ft'},own()?null:mark(e),!q&&e.symptoms?el('span',{class:'s cut',text:e.symptoms}):null,q?el('span',{class:'s',text:q.err?'Не отправлено: '+q.err:'Отправляется…'}):null)));
+  return el('div',{class:'mealbox','data-id':e.id},card,own()?reviewBox(e.id):null)}
 
 function viewToday(){const now=iso(new Date());if(now!==today0){if(day===today0)day=now;today0=now}const p=person(who)||{},all=sorted(),list=all.filter(e=>e.date===day),wait=own()?all.filter(e=>e.level===''):[],n=streak();
-  const top=el('header',{class:'home'},el('span',{class:'logo'},el('img',{src:'icon.png',alt:''}),el('h1',{text:'Дневник еды'})),el('span',{class:'side'},el('span',{class:'fire','aria-label':'Дней подряд: '+n},ico('flame'),el('b',{text:String(n)})),person(me)?el('button',{class:'ava',type:'button','aria-label':'Профиль: '+person(me).name,on:openProfile,text:person(me).name.trim()[0].toUpperCase()}):null));
+  const top=el('header',{class:'home'},el('span',{class:'logo'},el('img',{src:'icon.png',alt:''}),el('h1',{text:'Дневник еды'})),el('span',{class:'side'},el('span',{class:'fire','aria-label':'Дней подряд: '+n},ico('flame'),el('b',{text:String(n)})),null));
   const row=(t,s,on)=>el('button',{class:'cook',type:'button',style:'width:100%;text-align:left',on},el('span',{},el('span',{class:'t',text:t}),el('span',{class:'s',text:s})),el('span',{class:'s','aria-hidden':'true',text:'›'}));
   const out=[top,whose(),week(+p.kcal||0),...pages(p,total(day),list),waterCard()];
   if(own()&&!p.kcal)out.push(row('Рассчитать мою норму','Калории, белки, жиры и углеводы на день',openNorm));
   if(own()&&!p.done)out.push(row('Короткий опрос о еде','1–2 минуты, потом меньше вопросов',()=>openPerson(p)));
   data.links.filter(l=>!l.ok&&!l.mine).forEach(l=>out.push(linkCard(l)));
-  if(wait.length&&day===now)out.push(el('h2',{text:'Как ты после еды?'}),askCard(wait[0]),wait.length>1?btn('link','Ещё ждут ответа: '+(wait.length-1),()=>show('log')):null);
-  if(own()&&day===now)out.push(row('Что приготовить?',cooking&&cooking.have.size?[...cooking.have].slice(0,4).join(', '):'Сними холодильник или продукты',()=>{if(cooking&&cooking.have.size)return cookLook();mode3='cook';snap()}));
+  const late9=wait.filter(e=>e.date<day);if(late9.length&&day===now)out.push(row('Без отзыва: '+late9.length,'Открыть '+dayName(late9[0].date).toLowerCase(),()=>{day=late9[0].date;draw()}));
   const nm=dayName(day);out.push(el('div',{class:'cap'},el('h2',{text:day===now?'Записано сегодня':nm[0].toUpperCase()+nm.slice(1)}),own()?el('button',{class:'plus sm',type:'button','aria-label':'Записать без фото',on:()=>{openEntry();if(day!==now&&draft&&!draft.food){draft.date=day;const i=$('f-date');if(i)i.value=day}},text:'+'}):null));
   out.push(list.length?el('div',{class:'meals'},...list.map(meal)):el('div',{class:'empty first'},ico('plate'),el('b',{text:day===now?'Сегодня записей ещё нет':'В этот день записей нет'}),own()&&day===now?el('span',{class:'s',text:'Нажми на камеру внизу и сними первую еду'}):null));
+  if(own()&&day===now)out.push(row('Что приготовить?',cooking&&cooking.have.size?[...cooking.have].slice(0,4).join(', '):'Сними холодильник или продукты',()=>{if(cooking&&cooking.have.size)return cookLook();mode3='cook';snap()}));
   return out}
 
 /* Норма на день. Только «чтобы вес держался»: цели худеть нет намеренно */
 function openNorm(){const p=person(me),key='n'+me,o=drafts[key]||(drafts[key]=Object.assign({},p)),year=new Date().getFullYear(),card=el('div',{class:'card norm'}),dec=k=>o[k]=String(o[k]||'').replace(',','.').trim();
-  const inp={};const paint=r=>{MAC.concat([['k','kcal','Калории']]).forEach(([,w])=>{if(r)o[w]=String(r[w]);inp[w].value=o[w]||''});ringBox.replaceChildren(ring('norm',o.kcal?1:0,'xl',ico('apple')));thin.hidden=!(year-o.birth>=19&&o.weight/Math.pow(o.height/100,2)<18.5)};
+  delete o.drink;const inp={};const paint=r=>{MAC.concat([['k','kcal','Калории']]).forEach(([,w])=>{if(r)o[w]=String(r[w]);inp[w].value=o[w]||''});ringBox.replaceChildren(ring('norm',o.kcal?1:0,'xl',ico('apple')));thin.hidden=!(year-o.birth>=19&&o.weight/Math.pow(o.height/100,2)<18.5)};
   const calc=()=>{dec('weight');dec('height');const r=norm0(o,year);if(r)paint(r)};
   const num=(label,k,ph)=>{const n=line(label,o,k,'text',{inputmode:'decimal',autocomplete:'off',placeholder:ph}),i=n.querySelector('input'),f=i.oninput;i.oninput=()=>{f();calc()};return n};
   const cell=(k,w,n)=>{const i=inp[w]=el('input',{id:'f-'+w,inputmode:'numeric',autocomplete:'off',placeholder:'—'});i.oninput=()=>o[w]=i.value.trim();return el('label',{class:'nc m-'+k},el('span',{class:'s',text:n}),i)};
@@ -145,8 +126,8 @@ function nutriBox(e){let adding=false,whole=false;const g0=guess(e.food);let lis
   const unk=w=>{const m={v:'',g:''},put=()=>{const k=+m.v.replace(',','.'),g=+(m.g||100).toString().replace(',','.');if(!(k>0&&g>0&&g<=3000&&k/g*100<=950))return say('Напиши калории и граммы числом');list.push({n:w[0].toUpperCase()+w.slice(1),g:Math.round(g),k:Math.round(k/g*1000)/10,p:0,f:0,c:0,a:0});store();paint()};const f=(o,ph,l)=>{const i=el('input',{inputmode:'numeric',placeholder:ph,'aria-label':l+': '+w});i.oninput=()=>m[o]=i.value.trim();return i};
     return el('div',{class:'unk'},el('b',{text:'Не знаю: '+w}),el('span',{class:'s',text:'Напиши один раз, дальше запомню'}),el('div',{},el('label',{},f('v','90','Калории'),'ккал в'),el('label',{},f('g','100','Граммы'),'г'),btn('','Готово',put)),el('button',{class:'wide',type:'button',text:'Найти в большой базе',on:ev=>look(w,ev.currentTarget)}))};
   const paint=()=>{const t=sum(list),head=el('div',{class:'nut'},el('div',{class:'card kcalc'},ico('apple'),el('span',{},el('span',{class:'s',text:'Калории, примерно'}),el('b',{class:'num',text:int(t.k)}))),el('div',{class:'three'},...MAC.map(([k,w,n])=>el('div',{class:'card m-'+k},el('span',{class:'s'},ico(k),n),el('b',{text:int(t[k])+' г'})))));
-    const rows=list.map((x,i)=>{const g=el('input',{inputmode:'numeric','aria-label':x.n+', граммы',value:String(x.g)}),kc=el('span',{class:'s',text:int(x.k*x.g/100)+' ккал'}),set=v=>{x.g=Math.min(3000,Math.max(0,Math.round(v)||0));x.a=0;store();paint()};g.onchange=()=>set(+g.value.replace(',','.'));const st=x.g>=100?25:x.g>=40?10:5;
-      return el('div',{class:'row ing'},el('span',{},el('span',{class:'t',text:x.n}),kc),el('span',{class:'step'},el('button',{type:'button','aria-label':'Меньше: '+x.n,text:'−',on:()=>set(x.g-st)}),el('label',{},g,'г'),el('button',{type:'button','aria-label':'Больше: '+x.n,text:'+',on:()=>set(x.g+st)})),el('button',{class:'rm',type:'button','aria-label':'Убрать: '+x.n,text:'×',on:()=>{off.add(x.n);list.splice(i,1);store();paint()}}))});
+    const rows=list.map((x,i)=>{const g=el('input',{inputmode:'numeric','aria-label':x.n+', граммы',value:String(x.g)}),kc=el('span',{class:'s',text:int(x.k*x.g/100)+' ккал'}),set=v=>{x.g=Math.min(3000,Math.max(0,Math.round(v)||0));x.a=0;store();paint()};g.onchange=()=>set(+g.value.replace(',','.'));const st=x.g>=100?25:x.g>=40?10:5,again=()=>{store();paint()};if(pcs(x))kc.textContent=x.g+' г · '+kc.textContent;
+      return el('div',{class:'row ing'},el('span',{},el('span',{class:'t',text:x.n}),kc),pcs(x)?counter(x,again):el('span',{class:'step'},el('button',{type:'button','aria-label':'Меньше: '+x.n,text:'−',on:()=>set(x.g-st)}),el('label',{},g,'г'),el('button',{type:'button','aria-label':'Больше: '+x.n,text:'+',on:()=>set(x.g+st)})),el('button',{class:'rm',type:'button','aria-label':'Убрать: '+x.n,text:'×',on:()=>{off.add(x.n);list.splice(i,1);store();paint()}}))});
     const m={n:'',g:'',k:'',p:'',f:'',c:''},form=adding?el('div',{class:'manual'},line('Название',m,'n','text',{autocomplete:'off'}),line('Граммы',m,'g','text',{inputmode:'decimal',placeholder:'100'}),line('Калории на всю порцию',m,'k','text',{inputmode:'decimal'}),...MAC.map(([k,w,n])=>line(n+', г',m,k,'text',{inputmode:'decimal',placeholder:'можно пропустить'})),btn('soft','Добавить продукт',()=>{const v=x=>+String(x||0).replace(',','.'),g=v(m.g)||100;if(!m.n.trim()||!m.k.trim()||['g','k','p','f','c'].some(k=>!(v(m[k])>=0)))return say('Напиши название и калории числом');const per=x=>Math.round(v(x)/g*1000)/10;const x={n:m.n.trim().slice(0,80),g:Math.round(g),k:per(m.k),p:per(m.p),f:per(m.f),c:per(m.c),a:0};if(g>3000||x.k>950)return say('Проверь граммы и калории');list.push(x);if(!e.food.trim()){e.food=x.n;const b=$('f-food');if(b)b.value=x.n}adding=false;store();paint()})):null;
     box.replaceChildren(...[aiOut,head,rows.length?el('div',{class:'group',style:'margin-top:10px'},...rows):null,...left().map(unk),form||btn('link','Добавить продукт вручную',()=>{adding=true;paint()})].filter(Boolean))};
   /* Текст изменился: свои правки остаются, угаданное обновляется */
@@ -159,16 +140,16 @@ function viewLog(){const out=[head('Дневник','',own()?['Записать 
   let day='',box;all.forEach(e=>{if(e.date!==day){day=e.date;const n=dayName(day);box=el('div',{class:'group'});const k=total(day).k;out.push(el('h2',{},n[0].toUpperCase()+n.slice(1),k?el('span',{class:'sumk',text:int(k)+' ккал'}):''),box)}box.append(entryRow(e))});
   out.push(btn('link','Скопировать последние 14 дней',copyLog));return out}
 async function copyLog(){const d=new Date();d.setDate(d.getDate()-14);const from=iso(d);
-  const text=person(who).name+':\n'+sorted().filter(e=>e.date>=from).reverse().map(e=>[e.date+' '+e.time,e.food,levelOf(e.level)[1],pains(e),e.symptoms&&afterText(e.after),e.lasted&&'длилось: '+e.lasted,label(FULL,e.full),label(ENERGY,e.energy),e.context,e.note].filter(Boolean).join(' | ')).join('\n');
+  const text=person(who).name+':\n'+sorted().filter(e=>e.date>=from).reverse().map(e=>[e.date+' '+e.time,e.food,levelOf(e.level)[1],pains(e),e.symptoms&&afterText(e.after),ratedText(e),e.lasted&&'длилось: '+e.lasted,label(FULL,e.full),label(ENERGY,e.energy),e.context,e.note].filter(Boolean).join(' | ')).join('\n');
   try{await navigator.clipboard.writeText(text);say('Скопировано')}catch(x){const t=el('textarea',{rows:8,'aria-label':'Текст для копирования'});t.value=text;app.append(t);t.focus();t.select();say('Скопируй выделенный текст')}}
 
-function viewFoods(){const box=el('div',{class:'list'}),seg=el('div',{class:'seg',role:'group','aria-label':'Показать'}),search=el('input',{class:'search',type:'search',placeholder:'Найти продукт','aria-label':'Найти продукт'});search.value=query;
-  const row=(f,tag)=>el(own()?'button':'div',own()?{class:'row',type:'button',on:()=>openFood(Object.assign({},f))}:{class:'row'},el('span',{},el('span',{class:'t',text:f.name}),f.known?el('span',{class:'s',text:f.known}):null,f.next?el('span',{class:'s',text:'Дальше: '+f.next}):null),tag?el('span',{class:'pill '+f.status,text:STATUS[f.status]}):null);
-  const paint=()=>{const q=norm(query),l=mine('foods').filter(f=>q?norm(f.name).includes(q):f.status===group);seg.hidden=!!q;
+function viewFoods(){const stats=foodStats(who),all=[...mine('foods'),...autoFoods(who,stats)],box=el('div',{class:'list'}),seg=el('div',{class:'seg',role:'group','aria-label':'Показать'}),search=el('input',{class:'search',type:'search',placeholder:'Найти продукт','aria-label':'Найти продукт'});search.value=query;
+  const row=(f,tag)=>el(own()?'button':'div',own()?{class:'row',type:'button',on:()=>f.auto?openAuto(f):openFood(Object.assign({},f))}:{class:'row'},el('span',{},el('span',{class:'t',text:f.name}),f.known?el('span',{class:'s',text:f.known}):null,!f.auto&&advice(f,stats)?el('span',{class:'s',text:advice(f,stats)}):null,f.next?el('span',{class:'s',text:'Дальше: '+f.next}):null),f.sure?el('span',{class:'pill ok',text:'надёжно'}):null,tag?el('span',{class:'pill '+f.status,text:STATUS[f.status]}):null);
+  const paint=()=>{const q=norm(query),l=all.filter(f=>q?norm(f.name).includes(q):f.status===group);seg.hidden=!!q;
     [...seg.children].forEach((b,i)=>b.setAttribute('aria-pressed',Object.keys(STATUS)[i]===group));
-    box.replaceChildren(l.length?el('div',{class:'group'},...l.map(f=>row(f,q))):el('div',{class:'empty',text:q?'Такого продукта в списке нет: его ещё не проверяли':'Здесь пока пусто'}));if(q)box.style.marginTop='14px';else box.style.marginTop=''};
-  for(const s in STATUS)seg.append(btn('',STATUS[s]+' '+mine('foods').filter(f=>f.status===s).length,()=>{group=s;paint()}));
-  search.oninput=()=>{query=search.value;paint()};paint();return[head('Что можно','',own()?['Добавить продукт',()=>openFood()]:null),whose(),search,seg,box,...survey()]}
+    box.replaceChildren(l.length?el('div',{class:'group'},...l.map(f=>row(f,q))):el('div',{class:'empty',text:q?'Такого продукта в списке нет: его ещё не проверяли':group==='ok'?'Пополнится само, когда отметишь еду как «хорошо»':'Здесь пока пусто'}));if(q)box.style.marginTop='14px';else box.style.marginTop=''};
+  for(const s in STATUS)seg.append(btn('',STATUS[s]+' '+all.filter(f=>f.status===s).length,()=>{group=s;paint()}));
+  search.oninput=()=>{query=search.value;paint()};paint();return[head('Что можно','',own()?['Добавить продукт',()=>openFood()]:null),whose(),search,seg,box,own()&&all.some(f=>f.auto)?el('p',{class:'hint',text:'Список пополняется сам по твоим отзывам'}):null,...survey()]}
 function survey(){const p=person(who);if(!p)return[];
   return[el('h2',{text:'Коротко о еде'}),el('div',{class:'group'},...KINDS.map(([k,t])=>{const a=EAT[p[k]]||['Не указано','wait'];return el('div',{class:'row'},el('span',{},el('span',{class:'t',text:t}),p[k+'_why']&&p[k]!=='yes'?el('span',{class:'s',text:p[k+'_why']}):null),el('span',{class:'pill '+a[1],text:a[0]}))})),
     p.note?el('div',{class:'group text sub',text:p.note}):null,own()?btn('link',p.done?'Изменить ответы':'Пройти опрос',()=>openPerson(p)):null]}
@@ -186,11 +167,11 @@ function viewEnter(){const up=mode==='up',o={},err=el('div',{class:'err',role:'a
     go.disabled=true;go.textContent='Подожди…';try{const key=await secret(login,o.password);token='';token=(await call(up?'register':'login',{login,key,name:o.name,invite:o.invite})).token;keep('token',token);mode='in';await start();if(up&&person(me))openPerson(person(me))}catch(x){fail(x.message)}};
   return[el('div',{class:'brand'},el('img',{src:'icon.png',alt:''}),el('h1',{text:'Дневник еды'}),el('p',{text:up?'Создай свой профиль':'Что ты ешь и как себя чувствуешь'})),form,btn('link',up?'У меня уже есть аккаунт':'Создать аккаунт',()=>{mode=up?'in':'up';draw()})]}
 
-function viewHelp(){const list=a=>el('div',{class:'group'},...a.map(t=>el('div',{class:'row'},el('span',{text:t}))));return[head('Правила'),
+function openHelp(){const list=a=>el('div',{class:'group'},...a.map(t=>el('div',{class:'row'},el('span',{text:t}))));openInfo('Как проверять еду',[
   el('h2',{text:'Новый продукт'}),list(['Один новый продукт за раз','День 1: маленькая порция','День 2: обычная порция','Потом 2 дня только наблюдать','Не проверять при месячных, стрессе, болезни и на праздниках']),
   el('h2',{text:'Когда менять список'}),list(['Две спокойные порции в разные недели: можно','Урчит: повторить позже','Боль, вздутие или диарея: пока нет, минимум 4 недели','Запрет врача снимает только врач']),
   el('h2',{text:'Каждый день'}),list(['Есть 3 раза, не пропускать еду','Не убирать продукт, если реакции не было']),
-  el('h2',{text:'Сразу звонить 113'}),el('div',{class:'group text',text:'Чёрный стул, рвота с кровью, обморок, сильная непроходящая боль, отёк лица, трудно дышать'}),el('a',{class:'big call',href:'tel:113',text:'Позвонить 113'})]}
+  el('h2',{text:'Сразу звонить 113'}),el('div',{class:'group text',text:'Чёрный стул, рвота с кровью, обморок, сильная непроходящая боль, отёк лица, трудно дышать'}),el('a',{class:'big call',href:'tel:113',text:'Позвонить 113'})])}
 
 /* Окна записи */
 function area(label,o,k,ph){const id='f-'+k,t=el('textarea',{id,rows:2,placeholder:ph||''});t.value=o[k]||'';t.oninput=()=>o[k]=t.value;return el('div',{},el('label',{class:'lab',for:id,text:label}),t)}
@@ -209,7 +190,7 @@ function openSheet(title,item,fn,list,check,kids,after,view,keepIt){if(list==='e
 function photoBox(e){const box=el('div',{}),paint=()=>{const list=[...ids(e).map(id=>({id})),...e.fresh],row=el('div',{class:'pics'});
     list.forEach(p=>{const i=el('img',{alt:'Фото еды'});if(p.data)i.src=p.data;else i.dataset.pic=p.id;row.append(el('div',{},i,el('button',{type:'button','aria-label':'Убрать фото',text:'×',on:()=>{e.photos=ids(e).filter(x=>x!==p.id).join(',');e.fresh=e.fresh.filter(x=>x.id!==p.id);paint()}})))});
     box.replaceChildren(list.length?row:'',list.length<MAXPIC?btn('soft',list.length?'Добавить ещё фото':'Добавить фото',async()=>{const got=await camera('eat',MAXPIC-list.length);if(got)e.fresh.push(...await small(got.pics));paint()}):'');box.firstChild&&(box.lastChild.style.marginTop='10px');loadPics(box)};paint();return box}
-function readEntry(e){const l=levelOf(e.level),T=label,rows=[['Когда',dayName(e.date)+', '+e.time],['Калории',itemsOf(e).length&&'примерно '+int(sum(itemsOf(e)).k)],['Самочувствие',l[1]],['Что именно',pains(e)],['Когда началось',e.symptoms&&afterText(e.after)],['Сколько длилось',e.lasted],['Сытость',T(FULL,e.full)],['Энергия',T(ENERGY,e.energy)],['Вкус',T(TASTE,e.taste)],['Настроение',T(MOOD,e.mood)],['Что случилось',e.context],['Про еду',e.note]].filter(r=>r[1]);
+function readEntry(e){const l=levelOf(e.level),T=label,rows=[['Когда',dayName(e.date)+', '+e.time],['Отзыв',ratedText(e).replace('отзыв ','')],['Калории',itemsOf(e).length&&'примерно '+int(sum(itemsOf(e)).k)],['Самочувствие',l[1]],['Что именно',pains(e)],['Когда началось',e.symptoms&&afterText(e.after)],['Сколько длилось',e.lasted],['Сытость',T(FULL,e.full)],['Энергия',T(ENERGY,e.energy)],['Вкус',T(TASTE,e.taste)],['Настроение',T(MOOD,e.mood)],['Что случилось',e.context],['Про еду',e.note]].filter(r=>r[1]);
   const row=el('div',{class:'pics'},...ids(e).map(id=>el('img',{alt:'Фото еды','data-pic':id})));openSheet(person(e.owner).name,e,'','',null,[el('h2',{text:e.food}),row,el('div',{class:'group',style:'margin-top:12px'},...rows.map(r=>el('div',{class:'row'},el('span',{text:r[0]}),el('span',{class:'s',text:r[1]}))))],null,true);loadPics(row)}
 /* Распознаванию нужен снимок с камеры, а не уменьшенная копия для записи */
 const raw9=new Map(),rawOf=async id=>raw9.get(id)||(await allShots()).find(x=>x.id===id)?.data||pics[id];
@@ -219,14 +200,14 @@ async function snap(){const got=await camera();if(!got){newCode='';newGood=null;
 function openEntry(e){if(e&&e.owner!==me)return readEntry(e);if(!e){if(!draft)draft=blank();else if(!draft.food&&!draft.fresh.length){const id=draft.id;draft=Object.assign(blank(),{id})}e=draft}
   const food=area('Что съедено?',e,'food','Например: гречка, овощи, соус'),box=food.querySelector('textarea'),fast=el('div',{class:'chips scroll',role:'group','aria-label':'Быстро добавить'});
   const nut=nutriBox(e),typed=box.oninput;let tm;box.oninput=()=>{typed();clearTimeout(tm);tm=setTimeout(()=>nut.isConnected&&nut.sync(),450)};box.onchange=()=>{clearTimeout(tm);nut.sync()};
-  mine('foods').filter(f=>f.status==='ok').forEach(f=>fast.append(btn('',f.name,()=>{e.food=e.food.trim()?e.food.trim()+', '+f.name.toLowerCase():f.name;box.value=e.food;nut.sync()})));
+  foodsOf(me).filter(f=>f.status==='ok').slice(0,14).forEach(f=>fast.append(btn('',f.name,()=>{e.food=e.food.trim()?e.food.trim()+', '+f.name.toLowerCase():f.name;box.value=e.food;nut.sync()})));
   openSheet(e.isNew?'Новая запись':'Запись',e,'saveEntry','entries',x=>x.food.trim()?'':'Напиши, что было съедено',[photoBox(e),food,fast,nut,line('День',e,'date','date'),line('Время',e,'time','time'),
     el('span',{class:'lab',text:'Как самочувствие? Можно ответить позже'}),rateBox(e,true)])}
 function openFood(f){f=f||{id:uid(),name:query,status:'test',known:'',next:'',owner:me,isNew:true};
   openSheet(f.isNew?'Новый продукт':'Продукт',f,'saveFood','foods',x=>x.name.trim()?'':'Напиши название продукта',[area('Продукт',f,'name'),pick('Можно ли есть?',Object.entries(STATUS),f,'status'),area('Что известно',f,'known'),area('Что дальше',f,'next')])}
 
 /* Профиль и опрос: незаконченные ответы остаются, если окно закрыть */
-function openPerson(p){const key=p.id,o=drafts[key]||(drafts[key]=Object.assign({},p));['sex','birth','height','weight','active','kcal','protein','fat','carbs'].forEach(k=>delete o[k]);
+function openPerson(p){const key=p.id,o=drafts[key]||(drafts[key]=Object.assign({},p));['sex','birth','height','weight','active','kcal','protein','fat','carbs','drink'].forEach(k=>delete o[k]);
   const kids=KINDS.map(([k,t])=>{const more=el('div',{class:'sub'}),paint=()=>{const v=o[k];if(v==='yes'||!v)o[k+'_why']='';if(v==='no'&&!WHY.includes(o[k+'_why']))o[k+'_why']='';if(v==='mixed'&&WHY.includes(o[k+'_why']))o[k+'_why']='';
       more.replaceChildren(...v==='no'?[pick('Почему?',WHY.map(x=>[x,x]),o,k+'_why')]:v==='mixed'?[area('Что можно, а что нет?',o,k+'_why')]:[])};paint();
     return el('div',{},pick(t,Object.entries(EAT).map(([v,a])=>[v,a[0]]),o,k,false,paint),more)});
@@ -235,11 +216,21 @@ function openPerson(p){const key=p.id,o=drafts[key]||(drafts[key]=Object.assign(
     ()=>{delete drafts[key]})}
 function linkCard(l){return el('div',{class:'ask',style:'margin-top:12px'},el('span',{class:'t',text:l.name+' хочет общий дневник'}),el('span',{class:'s',text:'Вы будете видеть записи и опрос друг друга. Прекратить можно в любой момент.'}),el('div',{class:'two'},btn('soft','Нет',()=>act('answer',{id:l.id},'Отклонено')),btn('soft','Согласиться',()=>act('answer',{id:l.id,yes:true},'Теперь дневники общие'))))}
 async function act(fn,arg,done){try{await call(fn,arg);if(sheet.open)sheet.close();who=me;await refresh();draw();say(done)}catch(e){say(e.message)}}
-function openProfile(){const p=person(me),o={login:''},rows=data.links.filter(l=>l.ok||l.mine);
-  sheet.replaceChildren(el('div',{class:'top'},btn('','Закрыть',()=>sheet.close()),el('b',{id:'sheet-title',tabindex:'-1',autofocus:'',text:p.name}),el('span')),el('div',{class:'body'},btn('big',p.kcal?'Моя норма: '+int(p.kcal)+' ккал':'Рассчитать мою норму',openNorm),btn('soft',p.done?'Изменить ответы опроса':'Пройти опрос',()=>openPerson(p)),
-    el('span',{class:'lab',text:'Общий дневник'}),rows.length?el('div',{class:'group'},...rows.map(l=>el('div',{class:'row'},el('span',{},el('span',{class:'t',text:l.ok?l.name:'Запрос отправлен'}),el('span',{class:'s',text:l.ok?'Вы видите дневники друг друга':'Ждёт согласия'})),btn('danger',l.ok?'Прекратить':'Отменить',()=>act('answer',{id:l.id},'Готово'))))):null,
-    line('Логин человека',o,'login','text',{autocapitalize:'none',autocomplete:'off',spellcheck:'false'}),btn('link','Попросить общий доступ',()=>o.login.trim()?act('ask',o,'Если такой логин есть, запрос отправлен'):say('Напиши логин')),
-    btn('link danger','Выйти',async e=>{const b=e.currentTarget;if(queue.length&&!b.dataset.sure){b.disabled=true;await flush();b.disabled=false;if(queue.length){b.dataset.sure=1;b.textContent='Не отправлено записей: '+queue.length+'. Всё равно выйти?';return}}queue=[];saveQueue();try{await call('logout',{})}catch(e){}signedOut()})));if(!sheet.open)sheet.showModal()}
+/* Аккаунт: все настройки в одном месте */
+function openName(){const o={name:person(me).name};openSheet('Имя',o,'savePerson','people',x=>x.name.trim()?'':'Напиши имя',[line('Имя',o,'name','text',{autocomplete:'given-name',maxlength:'40'})])}
+function openShare(){const o={login:''},rows=data.links.filter(l=>l.ok||l.mine);openInfo('Общий дневник',[rows.length?el('div',{class:'group'},...rows.map(l=>el('div',{class:'row'},el('span',{},el('span',{class:'t',text:l.ok?l.name:'Запрос отправлен'}),el('span',{class:'s',text:l.ok?'Вы видите дневники друг друга':'Ждёт согласия'})),btn('danger',l.ok?'Прекратить':'Отменить',()=>act('answer',{id:l.id},'Готово'))))):null,
+  line('Логин человека',o,'login','text',{autocapitalize:'none',autocomplete:'off',spellcheck:'false'}),btn('big','Попросить общий доступ',()=>o.login.trim()?act('ask',o,'Если такой логин есть, запрос отправлен'):say('Напиши логин')),el('p',{class:'hint',text:'Вы будете видеть записи и опрос друг друга. Прекратить можно в любой момент.'})])}
+const SET={name:'<circle cx="12" cy="8" r="4"/><path d="M4.500 20.500c.8-4 3.800-6 7.500-6s6.700 2 7.500 6"/>',poll:'<path d="M9 4h6v3H9zM9 5.500H6.500V20.500h11V5.500H15M9 12h6M9 16h4"/>',two:'<circle cx="9" cy="8.500" r="3.500"/><path d="M2.500 19.500c.6-3.500 3-5.200 6.500-5.200s5.900 1.700 6.500 5.200M15.500 5.300a3.500 3.500 0 0 1 0 6.400M18 14.800c2 .7 3.200 2.300 3.500 4.700"/>',eye:'<path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="3"/>',pics:'<rect x="3.500" y="4.500" width="17" height="15" rx="3.500"/><circle cx="9" cy="10" r="1.700"/><path d="M4 17l4.500-4 3 2.500 3.500-4 5.500 5"/>',help:'<circle cx="12" cy="12" r="9"/><path d="M9.500 9.500a2.500 2.500 0 1 1 3.500 2.300c-.7.3-1 .8-1 1.700M12 16.500h.01"/>',call:'<path d="M6 3.500h3l1.500 4.500-2 1.500a12 12 0 0 0 6 6l1.500-2 4.500 1.500v3a2.500 2.500 0 0 1-2.500 2.500A15.500 15.500 0 0 1 3.500 6 2.500 2.500 0 0 1 6 3.500z"/>',copy:'<rect x="8.500" y="8.500" width="12" height="12" rx="3"/><path d="M15.500 5.500a2 2 0 0 0-2-2h-8a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/>'};
+function viewAcc(){who=me;const p=person(me);if(!p)return[head('Аккаунт')];const icon=k=>{const s=el('span',{class:'ico sic','aria-hidden':'true'});s.innerHTML='<svg viewBox="0 0 24 24">'+(SET[k]||DRAW[k])+'</svg>';return s};
+  const row=(k,t,v,on,attr)=>el('button',Object.assign({class:'row set',type:'button',on},attr),icon(k),el('span',{},el('span',{class:'t',text:t})),v?el('span',{class:'s',text:v}):null,el('span',{class:'s','aria-hidden':'true',text:'›'})),links=data.links.filter(l=>l.ok).length,eyeOn=recall('eye-ok')==='1';
+  const sw=el('button',{class:'row set',type:'button',role:'switch','aria-checked':eyeOn,on:()=>{keep('eye-ok',eyeOn?'':'1');draw()}},icon('eye'),el('span',{},el('span',{class:'t',text:'Узнавать еду по фото'}),el('span',{class:'s',text:'Фото еды обрабатывает Cloudflare, мы их там не храним'})),el('i',{class:'sw','aria-hidden':'true'}));
+  const days=new Set(mine('entries').map(e=>e.date)).size,out=async e=>{const b=e.currentTarget;if(queue.length&&!b.dataset.sure){b.disabled=true;await flush();b.disabled=false;if(queue.length){b.dataset.sure=1;b.textContent='Не отправлено записей: '+queue.length+'. Всё равно выйти?';return}}queue=[];saveQueue();try{await call('logout',{})}catch(x){}signedOut()};
+  return[head('Аккаунт'),el('div',{class:'card who9'},el('span',{class:'ava xl9','aria-hidden':'true',text:p.name.trim()[0].toUpperCase()}),el('span',{},el('b',{text:p.name}),el('span',{class:'s',text:'Дней с записями: '+days}))),...data.links.filter(l=>!l.ok&&!l.mine).map(linkCard),
+    el('h2',{text:'Цели'}),el('div',{class:'group'},row('apple','Калории и белки',p.kcal?int(p.kcal)+' ккал':'не указаны',openNorm),row('cup','Норма напитков',int(drinkAim(p))+' мл',()=>openAim())),
+    el('h2',{text:'Обо мне'}),el('div',{class:'group'},row('name','Имя',p.name,openName),row('poll','Опрос о еде',p.done?'пройден':'не пройден',()=>openPerson(p)),row('two','Общий дневник',links?String(links):'',openShare)),
+    el('h2',{text:'Фото и записи'}),el('div',{class:'group'},...bigEye()?[sw]:[],row('pics','Фото в телефоне','',openShots),row('copy','Скопировать последние 14 дней','',copyLog)),
+    el('h2',{text:'Помощь'}),el('div',{class:'group'},row('help','Как проверять новую еду','',openHelp),row('call','Когда звонить 113','',openHelp)),
+    btn('link danger','Выйти',out)]}
 
 /* Камера. Возвращает снятые фото, уже уменьшенные; оригиналы не сохраняются и не отправляются */
 function shrink(src,w,h){const c=document.createElement('canvas');let side=560,q=.72,out='';for(let i=0;i<9;i++){const k=Math.min(1,side/Math.max(w,h));c.width=Math.max(1,Math.round(w*k));c.height=Math.max(1,Math.round(h*k));const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(src,0,0,c.width,c.height);out=c.toDataURL('image/jpeg',q);if(out.length<42000)return out;if(q>.5)q-=.11;else side=Math.round(side*.8)}return out.length<45000?out:''}
@@ -299,10 +290,10 @@ function camera(only,limit){return new Promise(done=>{const cam=$('cam'),got=[];
 /* Снимок остаётся на экране, окно с результатом выезжает поверх него */
 function behind(src){document.querySelector('.shotbg')?.remove();if(!src||!sheet.open)return;document.body.append(el('img',{class:'shotbg',src,alt:''}));sheet.classList.add('over')}
 sheet.addEventListener('close',()=>{if(sheet.open)return;document.querySelector('.shotbg')?.remove();sheet.classList.remove('over')});
+sheet.addEventListener('close',()=>setTimeout(()=>{if(!sheet.open&&late)calm()},0));
 
 /* Окно без сохранения */
 function openInfo(title,kids){sheet.replaceChildren(el('div',{class:'top'},btn('','Закрыть',()=>sheet.close()),el('b',{id:'sheet-title',tabindex:'-1',autofocus:'',text:title}),el('span')),el('div',{class:'body'},...kids.filter(Boolean)));if(!sheet.open)sheet.showModal();sheet.scrollTop=0}
-const foodsOf=id=>data.foods.filter(f=>f.owner===id);
 
 /* Режим «Можно ли мне?»: в базу уходит только номер штрихкода */
 const VERDICT={ok:['Подходит','ok'],warn:['Осторожно','test'],no:['Лучше не надо','no'],none:['Мало данных','wait']};
@@ -356,7 +347,7 @@ async function openCheck(code){const o={code};newCode='';newGood=null;
   body.replaceChildren(el('h2',{text:name}),...cards,el('span',{class:'lab',text:'Состав'}),el('div',{class:'group text',text:text||'В базе не указан'}),whatBox(text)||'',all.length?el('div',{class:'group text sub',text:'Аллергены: '+all.join(', ')}):'',el('p',{class:'hint',text:'Это подсказка, не решение врача. База открытая и может ошибаться: сверь состав с упаковкой.'}),
     per?el('div',{class:'group text sub',text:'На 100 г: '+int(per.k)+' ккал, белки '+per.p+' г, жиры '+per.f+' г, углеводы '+per.c+' г'}):'',btn('big','Записать, что съедено',()=>{const g=+p.serving_quantity;draft=Object.assign(blank(),{food:name},per?{items:JSON.stringify([Object.assign({n:name.slice(0,80),g:g>=5&&g<=1000?Math.round(g):100,a:0},per)])}:{});openEntry(draft)}),btn('link','Проверить по фото состава',()=>shootAgain('list')),btn('link','Добавить в мой список',()=>openFood({id:uid(),name,status:mineR&&mineR.v==='no'?'no':'test',known:reason,next:'',owner:me,isNew:true})),p.our&&p.our.mine?btn('link','Исправить товар',()=>openGood(Object.assign({code},p.our))):'',...again())}
 
-function draw(){app.replaceChildren(...{today:viewToday,log:viewLog,foods:viewFoods,help:viewHelp,enter:viewEnter}[tab]().filter(Boolean));if(last.fresh){const n=app.querySelector('.meal[data-id="'+CSS.escape(last.fresh)+'"]');if(n)n.classList.add('new');last.fresh=''}loadPics(app)}
+function draw(){app.replaceChildren(...{today:viewToday,log:viewLog,foods:viewFoods,acc:viewAcc,enter:viewEnter}[tab]().filter(Boolean));if(last.fresh){const n=app.querySelector('.mealbox[data-id="'+CSS.escape(last.fresh)+'"]');if(n)n.classList.add('new');last.fresh=''}loadPics(app)}
 function nav(){document.querySelector('nav').hidden=tab==='enter';document.querySelectorAll('nav [data-tab]').forEach(b=>b.dataset.tab===tab?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'))}
 function show(t){tab=t;nav();draw();scrollTo(0,0)}
 function take(d){const was=me;data=d;me=d.me;if(was!==me)try{queue=JSON.parse(recall('queue')||'[]').filter(q=>q.owner===me).map(q=>(q.sent=0,q))}catch(e){queue=[]}queue.forEach(q=>put(q.list,shown(q)));if(!person(who))who=me}
