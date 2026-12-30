@@ -780,22 +780,30 @@ const typo=words=>FOODS.find(f=>f.s.some(st=>st.length===1&&words.some(w=>near1(
 /* Подходит самая подробная запись: «куриный суп» раньше «супа» */
 const fits1=(st,w)=>st.endsWith('=')?w===st.slice(0,-1):w.startsWith(st);
 function best(words,min){let hit=null,top=0;FOODS.forEach(f=>f.s.forEach(st=>{if(st.length<(min||1))return;const used=new Set();let n=0;const all=st.every(x=>{const i=words.findIndex((w,k)=>!used.has(k)&&fits1(x,w));if(i<0)return false;used.add(i);n+=x.length;return true});if(all&&n>top){top=n;hit={f,st}}}));return hit}
+/* Большая таблица (food-more.js) грузится после запуска. Главное слово должно стоять в начале, все остальные тоже должны быть в тексте */
+const MORE=[];const stemOf=w=>w.length<5?w:w.replace(/(ыми|ими|ого|его|ому|ему|ая|яя|ое|ее|ые|ие|ый|ий|ой|ую|юю|ых|их|ым|им|ов|ев|ей|ами|ями|ам|ям|ах|ях|ом|ем|а|я|о|е|ы|и|у|ю|ь)$/,'');
+function addFoods(t){if(MORE.length)return;t.split('\n').forEach(l=>{const[n,k,p,f,c,g]=l.split('|'),w=n.toLowerCase().replace(/ё/g,'е').split(/[^а-я0-9%-]+/).filter(x=>x.length>2||x==='1'||x==='2');MORE.push({n,k:+k,p:+p,f:+f,c:+c,g:+g,st:w.map(stemOf),h:w.length?n.split(',')[0].split(' ').length:1})})}
+function bestMore(words,top){let hit=null;const long=words.filter(w=>w.length>2);if(long.length<2)return null;for(const f of MORE){if(f.st.length>long.length||f.st.length<2)continue;let n=0,ok=true;const used=new Set();for(let j=0;j<f.st.length;j++){const x=f.st[j],i=long.findIndex((w,k)=>!used.has(k)&&w.startsWith(x)&&w.length-x.length<4);if(i<0||!j&&i>1){ok=false;break}used.add(i);n+=x.length}if(ok&&n>top){top=n;hit=f}}return hit}
+/* Подсказки, пока человек пишет */
+function suggest(text,max){const w=text.toLowerCase().replace(/ё/g,'е').split(/[^а-я0-9%]+/).filter(Boolean);if(!w.length||w.join('').length<3)return[];const out=[];for(const f of [...FOODS,...MORE]){const l=f.n.toLowerCase().replace(/ё/g,'е').split(/[^а-я0-9%]+/);let s=0;const ok=w.every(x=>{const st=stemOf(x),i=l.findIndex(y=>y.startsWith(st));if(i<0)return false;s+=i+(l[i]===x?0:.5);return true});if(ok)out.push([s+l.length*.6,f])}return out.sort((a,b)=>a[0]-b[0]).slice(0,max||6).map(x=>x[1])}
 const LINK=/\s(?:и|с|со|плюс)\s/,wordsOf=t=>t.split(/[^а-я0-9.-]+/).filter(Boolean);
-function parseFood(text){const items=[],unknown=[];
+function parseFood(text,plain){const items=[],unknown=[];const len=h=>h?h.st.reduce((s,x)=>s+x.replace('=','').length,0):0;
   const one=t=>{t=t.trim();if(!/[а-я]{2}/.test(t))return;const words=wordsOf(t);
-    const hit=best(words)?.f||typo(words);
+    const b0=best(words),hit=!plain&&bestMore(words,len(b0))||b0?.f||typo(words);
     if(!hit){const w=words.filter(x=>/[а-я]{3}/.test(x)&&!(x in COUNT)).join(' ');if(w)unknown.push(w);return}add(hit,t,words)};
   const add=(hit,t,words)=>{let g=hit.g,m;const small=hit.k>250||hit.n==='Сметана'||hit.n==='Сливки';if(m=/(\d+(?:\.\d+)?)\s*(кг|л)(?![а-я])/.exec(t))g=m[1]*1000;else if(m=/(\d+(?:\.\d+)?)\s*(г|гр|грамм\S*|мл)(?![а-я])/.exec(t))g=+m[1];
     else{const n=(m=/(\d+(?:\.\d+)?)/.exec(t))?+m[1]:COUNT[words.find(w=>w in COUNT)]||1,unit=/чайн\S* лож/.test(t)?5:/лож/.test(t)?(small?12:20):/стакан|кружк|чашк/.test(t)?250:/ломт|кусоч/.test(t)?Math.min(hit.g,60):hit.g;g=n*unit}
     g=Math.round(Math.min(3000,g));const same=items.find(x=>x.n===hit.n);if(same)same.g=Math.min(3000,same.g+g);else items.push({n:hit.n,g,k:hit.k,p:hit.p,f:hit.f,c:hit.c,a:1})};
-  String(text||'').toLowerCase().replace(/ё/g,'е').replace(/(\d),(\d)/g,'$1.$2').split(/[,;+\n]/).forEach(raw=>{const t=raw.trim();if(!LINK.test(t))return one(t);
+  String(text||'').toLowerCase().replace(/ё/g,'е').replace(/(\d),(\d)/g,'$1.$2').split(/[,;+\n]/).forEach(raw=>{const t=raw.trim();if(!LINK.test(t))return one(t);if(!plain){const b0=best(wordsOf(t)),m=bestMore(wordsOf(t),len(b0));if(m&&(!/\sи\s/.test(t)||/ и /.test(m.n))&&m.st.length>=wordsOf(t).filter(w=>w.length>2&&!/^\d|^грам/.test(w)).length)return add(m,t,wordsOf(t))}
     /* «Курица с рисом» одно блюдо, если в таблице оно есть целиком; остаток разбираем отдельно */
     const h=best(wordsOf(t),2),parts=t.split(LINK);if(h&&!parts.some(p=>h.st.every(s=>wordsOf(p).some(w=>fits1(s,w))))){add(h.f,t,wordsOf(t));parts.filter(p=>!wordsOf(p).some(w=>h.st.some(s=>fits1(s,w)))).forEach(one)}else parts.forEach(one)});
   return{items:items.slice(0,20),unknown}}
+/* Продукт из большой таблицы → простые названия: по ним работают запреты и история */
+const rootMemo=new Map(FOODS.map(f=>[f.n,[f.n]]));function roots(n){if(!rootMemo.has(n))rootMemo.set(n,[n,...parseFood(n.replace(/,/g,' '),true).items.map(x=>x.n),...n.split(/, | с | со | и /).flatMap(x=>parseFood(x,true).items.map(y=>y.n))]);return rootMemo.get(n)}
 const sum=l=>l.reduce((s,x)=>({k:s.k+x.k*x.g/100,p:s.p+x.p*x.g/100,f:s.f+x.f*x.g/100,c:s.c+x.c*x.g/100}),{k:0,p:0,f:0,c:0});
 /* Сколько энергии нужно, чтобы вес держался (формулы EER, Institute of Medicine 2005; до 19 лет своя формула) */
 const ACTIVE=[['1','Почти не двигаюсь'],['2','Хожу пешком'],['3','Тренировки 3–5 раз'],['4','Много спорта']];
 function norm0(o,year){const a=year-o.birth,w=+o.weight,h=o.height/100,i=o.active-1,m=o.sex==='m';if(!(a>=9&&a<=100&&w>=25&&w<=300&&h>=1.1&&h<=2.3&&i>=0&&i<4&&/^[mf]$/.test(o.sex)))return null;
   const e=a<19?(m?113.5-61.9*a+[1,1.13,1.26,1.42][i]*(26.7*w+903*h):160.3-30.8*a+[1,1.16,1.31,1.56][i]*(10*w+934*h)):(m?662-9.53*a+[1,1.11,1.25,1.48][i]*(15.91*w+539.6*h):354-6.91*a+[1,1.12,1.27,1.45][i]*(9.36*w+726*h));
   const k=Math.round(e/10)*10,p=Math.round(1.4*w),f=Math.round(k*.3/9);return{kcal:k,protein:p,fat:f,carbs:Math.max(0,Math.round((k-p*4-f*9)/4))}}
-if(typeof module!=='undefined')module.exports={FOODS,parseFood,sum,norm0};
+if(typeof module!=='undefined')module.exports={roots,LINK,MORE,addFoods,suggest,FOODS,parseFood,sum,norm0};

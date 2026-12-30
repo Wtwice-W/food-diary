@@ -192,25 +192,45 @@ const GROUP={meat:'Курица,Индейка,Говядина,Свинина,�
 for(const k in GROUP)GROUP[k]=new Set(GROUP[k].split(','));
 const GTEXT={meat:'мясо',fish:'рыба',dairy:'молочное',bread:'пшеница или глютен',grain:'крупы',veg:'овощи',fruit:'фрукты',sweet:'сладкое'};
 /* Запрет одного человека: no — скрыть рецепт, warn — показать с пометкой. names: имена продуктов из food.js */
-function fits(names,person,foods){const no=[],warn=[];
-  for(const k in GROUP){const hit=names.filter(n=>GROUP[k].has(n));if(!hit.length)continue;const v=person[k],why=person[k+'_why']||'';if(v==='no')no.push(GTEXT[k]+(why?': '+why:''));else if(v==='mixed')warn.push(GTEXT[k]+(why?': '+why:': по-разному'))}
+/* Названия, которых нет в списках выше, узнаём по словам. Важно для запретов: лучше лишний раз предупредить */
+const KIND={meat:/мяс|говя|говяд|свин|баран|телят|курин|куриц|цыпл|индей|утк|гус[ья]|кролик|фарш|колбас|сосиск|ветчин|бекон|окорок|салями|хамон|чоризо|пепперони|стейк|ростбиф|корейк|оленин|язык|рубец|печень(?!е)|тушёнк|холодец|паштет|фрикадел|тефтел|^(?!рыбн).*котлет|наггетс|стрипс|смалец|грудинк/,
+  fish:/рыб|лосос|форел|треск|минтай|хек|камбал|палтус|окун|щук|(^|[ ,])карп|(^|[ ,])сом([ ,]|$)|тилапи|сибас|дорад|угорь|угря|сардин|анчоус|краб|лобстер|омар|миди|устриц|гребеш|осьминог|(^|[ ,])рак[иов]|икра (чёрн|красн)|чёрная икра|кревет|кальмар|тунец|тунц|сельд(?!ер)|селёд|скумбр|шпрот/,
+  dairy:/молок(?!.*(кокос|овсян|миндал|соев|рисов))|молоч|сливк|сливоч|сметан|творо|йогурт|кефир|ряженк|айран|пахт|сыворот|мацони|катык|сыр(?!о[ейм]|ая|ую|ы[ехмй])|брынз|чеддер|гауда|эдам([ ,]|$)|(^|[ ,])бри([ ,]|$)|камамбер|проволоне|халуми|моцарелл|пармезан|рикотт|маскарпоне|фета|фету|топлёное масло|сгущ|(^|[ ,])морожен|пломбир|белый соус|взбитые/,
+  bread:/мук[аи](?!.*(рисов|гречн|кукуруз|миндал|кокос))|хлеб|батон(?!чик)|багет|чиабатт|фокачч|пита([ ,]|$)|лаваш|тортиль|тост|гренк|сухар|панировоч|булоч|булк|бейгл|круассан|макарон|спагет|вермиш|лапш|ньокк|равиол|манн|булгур|кускус|перлов|ячмен|полб|пшени|ржан|тест[оа]([ ,]|$)|крекер|печенье|бисквит|пельмен|вареник|блин|солод|соевый соус|дрожжев/,
+  fruit:/яблок|яблоч|груш|банан|апельсин|мандарин|грейпфрут|виноград|персик|нектарин|абрикос|курага|слив[аыу]([ ,]|$)|чернослив|алыч|вишн|черешн|клубник|малин|черник|голубик|смородин|ежевик|брусник|клюкв|изюм|финик|инжир|манго|ананас|киви|хурм|гранат|айва|арбуз|дын/};
+const VEGMILK=/кокосов|миндальн|овсян|соев|рисов/,CORN=/рисов|кукурузн|гречнев|миндальн|кокосов|безглютен/;
+const kindMemo=new Map();
+function kinds(n){n=n.toLowerCase();if(kindMemo.has(n))return kindMemo.get(n);const s=new Set();for(const k in KIND)if(KIND[k].test(n)&&!(k==='dairy'&&VEGMILK.test(n)&&/молоко/.test(n))&&!(k==='bread'&&CORN.test(n)&&/мука|лапша|хлеб|тортилья/.test(n)))s.add(k);kindMemo.set(n,s);return s}
+const banMemo=new Map(),banOf=t=>{if(!banMemo.has(t))banMemo.set(t,t.split(',').flatMap(part=>{const l=part.replace(/\(.*?\)/g,'').split(LINK).flatMap(x=>parseFood(x,true).items.map(y=>y.n));return l.map(n=>[n,l.length>1])}));return banMemo.get(t)};
+/* Близкие продукты: запрет на курицу закрывает и грудку, а курица дома подходит к рецепту с бедром */
+const NEAR=['Курица,Куриная грудка,Куриное бедро,Куриная ножка,Куриные крылья,Куриный фарш','Индейка,Филе индейки,Фарш из индейки','Говядина,Говяжья вырезка,Стейк,Телятина,Говяжий фарш','Свинина,Свиная шея,Свиная отбивная,Свиной фарш','Рыба,Треска,Минтай,Хек,Тилапия,Окунь,Камбала','Лосось,Форель','Грибы,Шампиньоны,Вешенки,Лисички,Белые грибы','Помидор,Помидоры черри','Хлеб,Тост,Батон,Белый хлеб,Чёрный хлеб,Цельнозерновой хлеб','Фасоль,Красная фасоль,Белая фасоль,Чёрная фасоль','Свёкла,Варёная свёкла','Чечевица,Красная чечевица','Йогурт,Греческий йогурт','Сыр,Чеддер,Гауда,Эдам','Перец,Болгарский перец','Томаты в собственном соку,Помидор','Макароны,Цельнозерновые макароны','Рис,Бурый рис,Рис басмати','Печень,Куриная печень,Говяжья печень','Овсянка,Хлопья'].map(x=>x.split(','));
+const akinMemo=new Map(),akin=n=>{if(!akinMemo.has(n))akinMemo.set(n,[...new Set([n,...NEAR.filter(g=>g.includes(n)).flat()])]);return akinMemo.get(n)};
+const NOTMEAT=new Set(['Бульон']);
+function fits(names,person,foods,rest){names=[...new Set(names.flatMap(roots))];const no=[],warn=[],all=[...names,...rest?rest.split('; '):[]];
+  for(const k in GROUP){const hit=all.filter(n=>GROUP[k].has(n)||kinds(n).has(k));if(!hit.length)continue;const v=person[k],why=person[k+'_why']||'';if(v==='no')no.push(GTEXT[k]+(why?': '+why:''));else if(v==='mixed')warn.push(GTEXT[k]+(why?': '+why:': по-разному'))}
   if((names.includes('Овсянка')||names.includes('Овсяное молоко'))&&person.bread==='no')warn.push('овсянка: нужна с пометкой «без глютена»');
-  foods.forEach(f=>{if(f.status==='ok')return;const its=f.name.split(',').flatMap(part=>{const l=part.replace(/\(.*?\)/g,'').split(LINK).flatMap(x=>parseFood(x).items.map(y=>y.n));return l.map(n=>[n,l.length>1])});its.forEach(([n,mix])=>{if(!names.includes(n))return;const t=f.name+(f.known?': '+f.known:'');(f.status==='no'&&!mix?no:warn).push((f.status==='no'?'пока нельзя: ':'ещё проверяется: ')+t)})});
+  foods.forEach(f=>{if(f.status==='ok')return;banOf(f.name).forEach(([n,mix])=>{if(!akin(n).some(x=>names.includes(x)))return;const t=f.name+(f.known?': '+f.known:'');(f.status==='no'&&!mix?no:warn).push((f.status==='no'?'пока нельзя: ':'ещё проверяется: ')+t)})});
   return{no:[...new Set(no)],warn:[...new Set(warn)]}}
 /* Масло, зелень и лимон не мешают: рецепт считается собранным и без них */
-const EXTRA=new Set(['Масло','Оливковое масло','Зелень','Лимон','Мёд','Сахар','Соевый соус','Базилик','Чеснок','Лук','Томатная паста']);
+const EXTRA=new Set(['Масло','Оливковое масло','Зелень','Лимон','Мёд','Сахар','Соевый соус','Базилик','Чеснок','Лук','Томатная паста','Соль','Вода','Корица','Паприка','Укроп','Петрушка','Кинза','Зелёный лук','Подсолнечное масло','Сливочное масло','Имбирь','Горчица','Чёрный перец','Кунжут','Крахмал','Дрожжи','Уксус','Мука','Бульон','Топлёное масло','Смалец']);
+/* Большая книга подгружается отдельно: свои рецепты, Викиучебник и фото */
+function addBook(own,wiki,photo){if(RECIPES.big)return;RECIPES.forEach(r=>{if(photo[r.n]){r.img=photo[r.n];r.like=1}});const it=s=>s.split(',').map(x=>{const i=x.lastIndexOf(':');return{n:x.slice(0,i),g:+x.slice(i+1)}});
+  own.forEach((r,i)=>RECIPES.push({id:'o'+i,n:r[0],min:r[1],wish:r[2].split(','),items:it(r[3]),steps:r[4].split('\n'),img:r[5],like:1}));
+  wiki.forEach((r,i)=>RECIPES.push({id:'w'+i,n:r[0],min:r[1],wish:r[2].split(','),items:it(r[3]),steps:r[4].split('\n'),img:r[5],por:r[6],page:r[7],rest:r[8],also:r[9]?r[9].split(','):[]}));RECIPES.big=1}
 /* Готовые рецепты и блюда из конструктора вместе. Разнообразие: похожие блюда не идут подряд */
 /* Чем продукт считается в рецептах, если дома близкая замена */
 const SAME={'Овсянка':['Хлопья'],'Хлопья':['Овсянка'],'Фарш':['Говяжий фарш'],'Говяжий фарш':['Фарш'],'Картофель':['Картофельное пюре'],'Лосось':['Рыба'],'Скумбрия':['Рыба'],'Греческий йогурт':['Йогурт'],'Чёрный хлеб':['Хлеб'],'Печень':['Куриная печень'],'Моцарелла':['Сыр'],'Сливочное масло':['Масло']};
-function cookList(have0,wish,people){const have=[...new Set(have0.flatMap(n=>[n,...SAME[n]||[]]))],h=new Set(have);let hidden=0;const pool=[...RECIPES,...(have.length?make(have):[])],list=[];
-  for(const r of pool){if(!wish.every(x=>r.wish.includes(x)))continue;const names=r.items.map(x=>x.n),miss=names.filter(n=>!h.has(n)&&!EXTRA.has(n)),main=names.filter(n=>h.has(n)&&!EXTRA.has(n));if(have.length&&(!main.length||miss.length>2||miss.length>main.length))continue;
-    const f=people.map(p=>fits(names,p.person,p.foods));if(f.some(x=>x.no.length)){hidden++;continue}
-    list.push({r,miss,got:main.length,warn:people.map((p,i)=>[p.person.name,f[i].warn]),q:f.reduce((s,x)=>s+x.warn.length,0)})}
+function cookList(have0,wish,people,like){const have=[...new Set(have0.flatMap(n=>[...akin(n),...SAME[n]||[]]))],h=new Set(have);let hidden=0;const list=[];
+  const take=pool=>{for(const r of pool){if(!wish.every(x=>r.wish.includes(x)))continue;const names=r.items.map(x=>x.n),miss=names.filter(n=>!h.has(n)&&!EXTRA.has(n)),main=names.filter(n=>h.has(n)&&!EXTRA.has(n));if(have.length&&(!main.length||miss.length>2||miss.length>main.length))continue;
+    const f=people.map(p=>fits(r.also?[...names,...r.also]:names,p.person,p.foods,r.rest));if(f.some(x=>x.no.length)){hidden++;continue}
+    list.push({r,miss,got:main.length,warn:people.map((p,i)=>[p.person.name,f[i].warn]),q:f.reduce((s,x)=>s+x.warn.length,0)})}};
+  /* Конструктор нужен, только когда настоящих блюд почти нет */
+  take(RECIPES);if(have.length&&list.filter(x=>!x.miss.length).length<4)take(make(have));
   /* Хороший рецепт выше конструктора, если всё есть; конструктор выше рецепта, где не хватает */
-  const cost=x=>x.miss.length*6+x.q*1.500+(x.r.gen?1:0)-(have.length?Math.min(4,x.got)*.6:0)+x.r.min/200;
+  const cost=x=>x.miss.length*6+x.q*1.500+(x.r.gen?1:0)-(have.length?Math.min(4,x.got)*.6:0)+x.r.min/200-(like?Math.max(-3,Math.min(2,x.r.items.reduce((s,i)=>s+(like.get(roots(i.n)[1]||i.n)||0),0))):0)+(x.r.page?1.200:0)-(x.r.img?.3:0);
   list.forEach(x=>x.c=cost(x));list.sort((a,b)=>a.c-b.c);
   const used={},key=x=>[(x.r.kind||x.r.id),...x.r.items.slice(0,1).map(i=>i.n)],pick=[],rest=[...list.slice(0,400)];
   while(rest.length&&pick.length<60){let bi=0,bc=1e9;for(let i=0;i<rest.length;i++){const c=rest[i].c+key(rest[i]).reduce((s,k)=>s+(used[k]||0)*1.200,0);if(c<bc){bc=c;bi=i}}const x=rest.splice(bi,1)[0];key(x).forEach(k=>used[k]=(used[k]||0)+1);pick.push(x)}
   return{list:pick,hidden,total:list.length}}
 const full=r=>r.items.map(x=>{if(x.k!==undefined)return x;const f=FOODS.find(y=>y.n===x.n);return{n:x.n,g:x.g,k:f.k,p:f.p,f:f.f,c:f.c}});
-if(typeof module!=='undefined')module.exports={PROT,VEGS,GARN,FRUIT,make,RECIPES,GROUP,fits,cookList,full};
+if(typeof module!=='undefined')module.exports={addBook,kinds,PROT,VEGS,GARN,FRUIT,make,RECIPES,GROUP,fits,cookList,full};
