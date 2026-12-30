@@ -1,6 +1,7 @@
 'use strict';
-const LEVEL=[['0','Нормально','ok'],['1','Урчит','test'],['2','Болит, вздутие','no'],['3','Сильно, диарея','no']];
-const levelOf=v=>LEVEL.find(l=>l[0]===v)||['','Ждёт ответа','wait'];
+/* Слева плохо, справа отлично. Коды 0, 2, 3 старые, поэтому прежние записи не меняются */
+const LEVEL=[['3','Очень плохо','no'],['2','Плохо','no'],['0','Нормально','mid'],['5','Хорошо','ok'],['4','Отлично','ok']];
+const levelOf=v=>v==='1'?['1','Урчал живот','test']:LEVEL.find(l=>l[0]===v)||['','Ждёт ответа','wait'];
 const STATUS={ok:'Можно',test:'Проверить',no:'Пока нет'};
 const SYM=['урчание','боль','вздутие','диарея','тошнота','тяжесть'];
 const TASTE=[['yes','Вкусно'],['mid','Нормально'],['no','Не вкусно']],MOOD=[['good','Хорошее'],['mid','Обычное'],['bad','Плохое']],MAXPIC=4;
@@ -13,9 +14,9 @@ let data={entries:[],foods:[],people:[],links:[]},token=recall('token'),me='',wh
 function recall(k){try{return localStorage.getItem(k)||''}catch(e){return''}}
 function keep(k,v){try{v?localStorage.setItem(k,v):localStorage.removeItem(k)}catch(e){}}
 /* Без cookies: Google не выбирает аккаунт, вход только по нашему ключу */
-async function call(fn,arg){let r;try{r=await(await fetch(API,{method:'POST',body:JSON.stringify({fn,arg,token}),credentials:'omit',signal:AbortSignal.timeout?.(45000)})).json()}catch(e){throw new Error('Нет связи, попробуй ещё раз.')}
-  if(r.error){if(r.auth&&token)signedOut();throw new Error(r.error)}return r.data}
-function signedOut(){token='';keep('token','');data={entries:[],foods:[],people:[],links:[]};me=who='';draft=null;drafts={};pics={};if(sheet.open)sheet.close();show('enter')}
+async function call(fn,arg){let r;try{r=await(await fetch(API,{method:'POST',body:JSON.stringify({fn,arg,token}),credentials:'omit',signal:AbortSignal.timeout?.(45000)})).json()}catch(e){throw Object.assign(new Error('Нет связи, попробуй ещё раз.'),{net:true})}
+  if(r.error){if(r.auth&&token)signedOut();throw Object.assign(new Error(r.error),{net:/^Ошибка сервера/.test(r.error)})}return r.data}
+function signedOut(){token='';keep('token','');keep('cache','');queue=[];clearTimeout(again);data={entries:[],foods:[],people:[],links:[]};me=who='';draft=null;drafts={};pics={};if(sheet.open)sheet.close();show('enter')}
 /* Пароль не покидает телефон: на сервер уходит только вычисленный из него ключ */
 async function secret(login,pass){const t=new TextEncoder(),k=await crypto.subtle.importKey('raw',t.encode(pass),'PBKDF2',false,['deriveBits']),b=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:t.encode('food-diary|'+login),iterations:310000},k,256);return[...new Uint8Array(b)].map(x=>pad(x.toString(16))).join('')}
 const uid=()=>crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,12);
@@ -32,18 +33,45 @@ function whose(){if(data.people.length<2)return null;const box=el('div',{class:'
   data.people.forEach(p=>{const b=btn('',p.name,()=>{who=p.id;draft=null;query='';draw()});b.setAttribute('aria-pressed',p.id===who);box.append(b)});return box}
 const sorted=()=>mine('entries').sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time));
 function put(list,item){const l=data[list],i=l.findIndex(x=>x.id===item.id);if(item.deleted==='1'){if(i>=0)l.splice(i,1)}else if(i<0)l.push(item);else l[i]=item}
-async function send(fn,list,item){const c=Object.assign({},item);delete c.isNew;if(c.deleted){await call(fn.replace('save','delete'),{id:c.id});return put(list,c)}
-  const saved=await call(fn,c);(c.fresh||[]).forEach(p=>pics[p.id]=p.data);put(list,saved)}
+/* Очередь: запись сразу видна и лежит в телефоне, на сервер уходит в фоне и повторяется, пока не дойдёт */
+let queue=[],rev=0,flying=null,again,hold=0,late=false;
+const saveQueue=()=>{try{queue.length?localStorage.setItem('queue',JSON.stringify(queue)):localStorage.removeItem('queue');return true}catch(e){return false}};
+const waiting=id=>queue.find(q=>q.arg.id===id);
+const shown=q=>q.gone?{id:q.arg.id,deleted:'1'}:Object.assign({},q.arg,{fresh:undefined});
+function enqueue(fn,list,item){const c=Object.assign({},item,{owner:me}),old=queue.find(q=>q.arg.id===c.id&&!q.sent);delete c.isNew;let q;
+  if(c.deleted)q={fn:fn.replace('save','delete'),list,arg:{id:c.id},gone:1,owner:me};
+  else{if(list==='entries'){const got=ids(c);c.fresh=[...(old&&old.arg.fresh||[]).filter(p=>got.includes(p.id)),...(c.fresh||[])];c.fresh.forEach(p=>pics[p.id]=p.data);c.photos=[...new Set([...got,...c.fresh.map(p=>p.id)])].join(',')}q={fn,list,arg:c,owner:me}}
+  queue=queue.filter(x=>x!==old);queue.push(q);rev++;put(list,shown(q));if(!saveQueue())say('Память телефона заполнена. Не закрывай сайт, пока запись отправляется');flush()}
+function flush(){clearTimeout(again);if(flying||!token)return flying;flying=(async()=>{let q;while(token&&(q=queue.find(x=>!x.err))){q.sent=1;try{const got=await call(q.fn,q.arg);if(!queue.includes(q))return;queue=queue.filter(x=>x!==q);rev++;if(!queue.some(x=>x.arg.id===q.arg.id))put(q.list,q.gone?{id:q.arg.id,deleted:'1'}:got)}
+      catch(e){q.sent=0;if(!token)return;if(e.net){again=setTimeout(flush,15000);break}q.err=e.message;say('Не сохранилось: '+e.message)}saveQueue();cache();calm()}saveQueue();calm()})().finally(()=>flying=null);return flying}
+const cache=()=>me&&token&&keep('cache',JSON.stringify(data));
+/* Не перерисовывать под пальцем: иначе нажатие теряется */
+function calm(){if(hold||sheet.open||$('cam').open||/search|range/.test(document.activeElement?.type||'')&&document.activeElement.isConnected&&hold){late=true;return}late=false;draw()}
+const lift=()=>setTimeout(()=>{hold=0;if(late)calm()},350);
+document.addEventListener('pointerdown',()=>hold=1,true);['pointerup','pointercancel'].forEach(t=>document.addEventListener(t,lift,true));
+addEventListener('online',()=>flush());
 const ids=e=>e.photos?e.photos.split(','):[];
 async function loadPics(root){const need=[...root.querySelectorAll('img[data-pic]')];need.forEach(i=>{if(pics[i.dataset.pic])i.src=pics[i.dataset.pic]});
   const miss=[...new Set(need.map(i=>i.dataset.pic).filter(x=>!pics[x]))].slice(0,12);if(!miss.length)return;
   try{(await call('photos',{ids:miss})).forEach(p=>pics[p.id]=p.data);need.forEach(i=>{if(pics[i.dataset.pic])i.src=pics[i.dataset.pic]})}catch(e){}}
 
-function entryRow(e){const l=levelOf(e.level);return el('button',{class:'row',type:'button',on:()=>openEntry(Object.assign({fresh:[]},e))},ids(e)[0]?el('img',{class:'mini',alt:'','data-pic':ids(e)[0]}):null,
-  el('span',{},el('span',{class:'t',text:e.food}),el('span',{class:'s',text:[e.time,e.symptoms,e.after&&'через '+e.after+' ч',(TASTE.find(t=>t[0]===e.taste)||[])[1],e.context].filter(Boolean).join(' · ')})),el('span',{class:'pill '+l[2],text:l[1]}))}
-function askCard(e){const box=el('div',{class:'quick'});LEVEL.forEach(([v,t,c])=>box.append(btn(c,t,async()=>{const all=[...box.children];all.forEach(b=>b.disabled=true);
-    const next=Object.assign({},e,{level:v});try{await send('saveEntry','entries',next);draw();if(v==='0')say('Записано');else openEntry(Object.assign({fresh:[]},next))}catch(x){all.forEach(b=>b.disabled=false);say('Нет связи, попробуй ещё раз')}})));
-  return el('div',{class:'ask'},el('span',{class:'t',text:e.food}),el('span',{class:'s',text:dayName(e.date)+', '+e.time}),box)}
+function entryRow(e){const l=levelOf(e.level),q=waiting(e.id);return el('button',{class:'row',type:'button',on:()=>openEntry(Object.assign({fresh:[]},e))},ids(e)[0]?el('img',{class:'mini',alt:'','data-pic':ids(e)[0]}):null,
+  el('span',{},el('span',{class:'t',text:e.food}),el('span',{class:'s',text:[e.time,e.symptoms,e.after&&'через '+e.after+' ч',(TASTE.find(t=>t[0]===e.taste)||[])[1],e.context,q&&(q.err?'Не отправлено: '+q.err:'Отправляется…')].filter(Boolean).join(' · ')})),el('span',{class:'pill '+l[2],text:l[1]}))}
+/* Самочувствие: пять кнопок и ползунок показывают одно и то же */
+const FACE={'3':0,'2':25,'0':50,'5':75,'4':100},near=x=>LEVEL[Math.round(x/25)][0];
+function feelBox(o,k,after){const NS='http://www.w3.org/2000/svg',s=(t,p)=>{const n=document.createElementNS(NS,t);for(const a in p)n.setAttribute(a,p[a]);return n};
+  const face=s('svg',{viewBox:'0 0 80 80',class:'face','aria-hidden':'true'}),mouth=s('path',{}),eyes=[s('ellipse',{cx:28,cy:32,rx:4,ry:5}),s('ellipse',{cx:52,cy:32,rx:4,ry:5})];face.append(s('circle',{cx:40,cy:40,r:37}),...eyes,mouth);
+  const word=el('b',{class:'word','aria-live':'polite'}),range=el('input',{type:'range',min:0,max:100,step:1,'aria-label':'Самочувствие'}),row=el('div',{class:'five',role:'group','aria-label':'Как самочувствие?'}),box=el('div',{class:'feel'},el('div',{class:'mood'},face,word),range,row);
+  const look=(x,set)=>{const y=52+(x-50)*.02,c=(x-50)*.24;mouth.setAttribute('d','M24 '+(y-c/2)+' Q40 '+(y+c)+' 56 '+(y-c/2));eyes.forEach(e=>e.setAttribute('ry',set&&x>88?2.500:5));const v=near(x),i=LEVEL.findIndex(l=>l[0]===v);
+    box.style.setProperty('--h',Math.round(4+x*1.360));box.classList.toggle('set',!!set);word.textContent=set?LEVEL[i][1]:'Нажми или потяни';range.setAttribute('aria-valuetext',set?LEVEL[i][1]:'не выбрано');[...row.children].forEach((b,n)=>b.setAttribute('aria-pressed',!!set&&n===i))};
+  const set=v=>{const was=o[k];o[k]=v;if(was!==v&&after)after(v)};
+  let anim;const go=(to)=>{cancelAnimationFrame(anim);const from=Number(range.value),t0=performance.now(),slow=!matchMedia('(prefers-reduced-motion:reduce)').matches;const step=t=>{const p=slow?Math.min(1,(t-t0)/260):1,x=from+(to-from)*(1-Math.pow(1-p,3));range.value=x;look(x,true);if(p<1)anim=requestAnimationFrame(step)};step(performance.now())};
+  LEVEL.forEach(([v,t])=>row.append(btn('',t,()=>{set(v);go(FACE[v])})));
+  range.oninput=()=>{cancelAnimationFrame(anim);const x=Number(range.value);look(x,true);set(near(x))};range.onchange=()=>go(FACE[near(Number(range.value))]);
+  const x=o[k] in FACE?FACE[o[k]]:50;range.value=x;look(x,o[k] in FACE);return box}
+const asks={};
+function askCard(e){const o=asks[e.id]||(asks[e.id]={level:''}),go=btn('big','Сохранить',()=>{delete asks[e.id];const next=Object.assign({},e,{level:o.level});enqueue('saveEntry','entries',next);draw();if(o.level==='2'||o.level==='3')openEntry(Object.assign({fresh:[]},next));else say('Записано: '+levelOf(o.level)[1].toLowerCase())});go.disabled=!o.level;
+  return el('div',{class:'ask'},el('span',{class:'t',text:e.food}),el('span',{class:'s',text:dayName(e.date)+', '+e.time}),feelBox(o,'level',()=>go.disabled=false),go)}
 
 function viewToday(){const now=iso(new Date()),all=sorted(),wait=own()?all.filter(e=>e.level===''):[],done=all.filter(e=>e.date===now&&(!own()||e.level!==''));
   const over=new Date().toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long'});
@@ -52,7 +80,7 @@ function viewToday(){const now=iso(new Date()),all=sorted(),wait=own()?all.filte
   const poll=who===me&&p&&!p.done?el('button',{class:'cook',type:'button',style:'width:100%;text-align:left',on:()=>openPerson(p)},el('span',{},el('span',{class:'t',text:'Короткий опрос о еде'}),el('span',{class:'s',text:'1–2 минуты, потом меньше вопросов'})),el('span',{class:'s','aria-hidden':'true',text:'›'})):null;
   const out=[top,whose(),own()?btn('soft','Записать без фото',()=>openEntry()):null,poll];
   data.links.filter(l=>!l.ok&&!l.mine).forEach(l=>out.push(linkCard(l)));
-  if(wait.length)out.push(el('h2',{text:'Как живот после еды?'}),...wait.map(askCard));
+  if(wait.length)out.push(el('h2',{text:'Как ты после еды?'}),...wait.map(askCard));
   if(done.length)out.push(el('h2',{text:'Записано'}),el('div',{class:'group'},...done.map(entryRow)));
   if(!wait.length&&!done.length)out.push(el('h2',{text:'Записано'}),el('div',{class:'empty',text:'Сегодня записей ещё нет'}));
   return out}
@@ -103,7 +131,7 @@ function pick(label,opts,o,k,many,after){const box=el('div',{class:'chips',role:
   return el('div',{},el('span',{class:'lab',text:label}),box)}
 function openSheet(title,item,fn,list,check,kids,after,view){const err=el('div',{class:'err',role:'alert',hidden:''}),go=btn('big','Сохранить');
   const fail=t=>{err.textContent=t;err.hidden=false;err.scrollIntoView({block:'nearest'})};
-  const run=async(b,obj,done)=>{const t=b.textContent;b.disabled=true;b.textContent='Сохраняю…';err.hidden=true;try{await send(fn,list,obj);if(list==='entries'&&item.isNew)draft=null;sheet.close();if(after)after();draw();say(done)}catch(e){b.disabled=false;b.textContent=t;fail('Не сохранилось. Текст на месте, проверь связь и попробуй ещё раз. '+(e.message||''))}};
+  const run=async(b,obj,done)=>{if(list!=='people'){enqueue(fn,list,obj);if(list==='entries'&&item.isNew)draft=null;sheet.close();draw();return say(done)}const t=b.textContent;b.disabled=true;b.textContent='Сохраняю…';err.hidden=true;try{const c=Object.assign({},obj);delete c.isNew;put(list,await call(fn,c));cache();sheet.close();if(after)after();draw();say(done)}catch(e){b.disabled=false;b.textContent=t;fail('Не сохранилось. Текст на месте, проверь связь и попробуй ещё раз. '+(e.message||''))}};
   go.onclick=()=>{const bad=check(item);if(bad)return fail(bad);run(go,item,'Сохранено')};
   let del=null;if(!item.isNew&&list!=='people'&&item.owner===me){let sure=false;del=btn('link danger','Удалить',()=>{if(!sure){sure=true;del.textContent='Точно удалить?';return}run(del,Object.assign({},item,{deleted:'1'}),'Удалено')})}
   sheet.replaceChildren(el('div',{class:'top'},btn('','Отмена',()=>sheet.close()),el('b',{id:'sheet-title',tabindex:'-1',autofocus:'',text:title}),el('span')),el('div',{class:'body'},...kids,...view?[]:[err,go,del||'']));if(!sheet.open)sheet.showModal();sheet.scrollTop=0}
@@ -111,18 +139,18 @@ function openSheet(title,item,fn,list,check,kids,after,view){const err=el('div',
 function photoBox(e){const box=el('div',{}),paint=()=>{const list=[...ids(e).map(id=>({id})),...e.fresh],row=el('div',{class:'pics'});
     list.forEach(p=>{const i=el('img',{alt:'Фото еды'});if(p.data)i.src=p.data;else i.dataset.pic=p.id;row.append(el('div',{},i,el('button',{type:'button','aria-label':'Убрать фото',text:'×',on:()=>{e.photos=ids(e).filter(x=>x!==p.id).join(',');e.fresh=e.fresh.filter(x=>x.id!==p.id);paint()}})))});
     box.replaceChildren(list.length?row:'',list.length<MAXPIC?btn('soft',list.length?'Добавить ещё фото':'Добавить фото',async()=>{const got=await camera('eat',MAXPIC-list.length);if(got)e.fresh.push(...await small(got.pics));paint()}):'');box.firstChild&&(box.lastChild.style.marginTop='10px');loadPics(box)};paint();return box}
-function readEntry(e){const l=levelOf(e.level),T=(a,v)=>(a.find(x=>x[0]===v)||[])[1],rows=[['Когда',dayName(e.date)+', '+e.time],['Живот',l[1]],['Что именно',e.symptoms],['Через',e.after&&e.after+' ч'],['Вкус',T(TASTE,e.taste)],['Настроение',T(MOOD,e.mood)],['Что ещё было',e.context],['Заметка',e.note]].filter(r=>r[1]);
+function readEntry(e){const l=levelOf(e.level),T=(a,v)=>(a.find(x=>x[0]===v)||[])[1],rows=[['Когда',dayName(e.date)+', '+e.time],['Самочувствие',l[1]],['Что именно',e.symptoms],['Через',e.after&&e.after+' ч'],['Вкус',T(TASTE,e.taste)],['Настроение',T(MOOD,e.mood)],['Что ещё было',e.context],['Заметка',e.note]].filter(r=>r[1]);
   const row=el('div',{class:'pics'},...ids(e).map(id=>el('img',{alt:'Фото еды','data-pic':id})));openSheet(person(e.owner).name,e,'','',null,[el('h2',{text:e.food}),row,el('div',{class:'group',style:'margin-top:12px'},...rows.map(r=>el('div',{class:'row'},el('span',{text:r[0]}),el('span',{class:'s',text:r[1]}))))],null,true);loadPics(row)}
 const small=async l=>(await Promise.all(l.map(async p=>({id:p.id,data:await fromUrl(p.data,x=>shrink(x,x.naturalWidth,x.naturalHeight)).catch(()=>'')})))).filter(p=>p.data);
-let mode3='eat';
-async function snap(){const got=await camera();if(!got)return;mode3=got.mode;if(who!==me){who=me;draw()}if(got.mode==='check')return openCheck(got.code);if(got.mode==='cook')return openCook(got.pics);shootMeal(await small(got.pics))}
+let mode3='eat',scan3='code';
+async function snap(){const got=await camera();if(!got)return;mode3=got.mode;if(who!==me){who=me;draw()}if(got.mode==='check')return got.pic?openLabel(got.pic):openCheck(got.code);if(got.mode==='cook')return openCook(got.pics);shootMeal(await small(got.pics))}
 function shootMeal(got){if(!got.length)return say('Фото не получилось, попробуй ещё раз');const old=draft&&(draft.food||draft.fresh.length)?draft:null;draft=old||blank();draft.fresh=[...draft.fresh,...got].slice(0,MAXPIC);openEntry(draft)}
 function openEntry(e){if(e&&e.owner!==me)return readEntry(e);if(!e){if(!draft)draft=blank();else if(!draft.food&&!draft.fresh.length){const id=draft.id;draft=Object.assign(blank(),{id})}e=draft}
-  const more=el('div',{}),paint=()=>{more.replaceChildren();if(e.level==='3')more.append(el('div',{class:'err',text:'Чёрный стул, рвота с кровью, обморок или боль не проходит: звоните 113'}));if(e.level&&e.level!=='0')more.append(pick('Что именно?',SYM.map(x=>[x,x]),e,'symptoms',true),line('Через сколько часов',e,'after','text',{inputmode:'decimal',placeholder:'1,5'}))};paint();
+  const more=el('div',{}),paint=()=>{more.replaceChildren();if(e.level==='3')more.append(el('div',{class:'err',text:'Чёрный стул, рвота с кровью, обморок или боль не проходит: звоните 113'}));if(e.level==='1'||e.level==='2'||e.level==='3'||e.level==='0')more.append(pick(e.level==='0'?'Что-то беспокоило?':'Что именно?',SYM.map(x=>[x,x]),e,'symptoms',true),line('Через сколько часов',e,'after','text',{inputmode:'decimal',placeholder:'1,5'}))};paint();
   const food=area('Что съедено?',e,'food','Например: гречка, овощи, соус'),box=food.querySelector('textarea'),fast=el('div',{class:'chips scroll',role:'group','aria-label':'Быстро добавить'});
   mine('foods').filter(f=>f.status==='ok').forEach(f=>fast.append(btn('',f.name,()=>{e.food=e.food.trim()?e.food.trim()+', '+f.name.toLowerCase():f.name;box.value=e.food})));
   openSheet(e.isNew?'Новая запись':'Запись',e,'saveEntry','entries',x=>x.food.trim()?'':'Напиши, что было съедено',[photoBox(e),food,fast,pick('Вкусно?',TASTE,e,'taste'),line('День',e,'date','date'),line('Время',e,'time','time'),
-    pick('Как живот? Можно ответить позже',LEVEL,e,'level',false,paint),more,pick('Настроение после еды',MOOD,e,'mood'),pick('Что ещё было?',CTX.filter(x=>x!=='месячные'||person(me)?.cycle==='1').map(x=>[x,x]),e,'context',true),area('Заметка',e,'note','Соус, соль, приправы, магазин, лекарства')])}
+    el('span',{class:'lab',text:'Как самочувствие? Можно ответить позже'}),el('div',{class:'ask'},feelBox(e,'level',paint)),more,pick('Настроение после еды',MOOD,e,'mood'),pick('Что ещё было?',CTX.filter(x=>x!=='месячные'||person(me)?.cycle==='1').map(x=>[x,x]),e,'context',true),area('Заметка',e,'note','Соус, соль, приправы, магазин, лекарства')])}
 function openFood(f){f=f||{id:uid(),name:query,status:'test',known:'',next:'',owner:me,isNew:true};
   openSheet(f.isNew?'Новый продукт':'Продукт',f,'saveFood','foods',x=>x.name.trim()?'':'Напиши название продукта',[area('Продукт',f,'name'),pick('Можно ли есть?',Object.entries(STATUS),f,'status'),area('Что известно',f,'known'),area('Что дальше',f,'next')])}
 
@@ -140,7 +168,7 @@ function openProfile(){const p=person(me),o={login:''},rows=data.links.filter(l=
   sheet.replaceChildren(el('div',{class:'top'},btn('','Закрыть',()=>sheet.close()),el('b',{id:'sheet-title',tabindex:'-1',autofocus:'',text:p.name}),el('span')),el('div',{class:'body'},btn('big',p.done?'Изменить ответы опроса':'Пройти опрос',()=>openPerson(p)),
     el('span',{class:'lab',text:'Общий дневник'}),rows.length?el('div',{class:'group'},...rows.map(l=>el('div',{class:'row'},el('span',{},el('span',{class:'t',text:l.ok?l.name:'Запрос отправлен'}),el('span',{class:'s',text:l.ok?'Вы видите дневники друг друга':'Ждёт согласия'})),btn('danger',l.ok?'Прекратить':'Отменить',()=>act('answer',{id:l.id},'Готово'))))):null,
     line('Логин человека',o,'login','text',{autocapitalize:'none',autocomplete:'off',spellcheck:'false'}),btn('link','Попросить общий доступ',()=>o.login.trim()?act('ask',o,'Если такой логин есть, запрос отправлен'):say('Напиши логин')),
-    btn('link danger','Выйти',async()=>{try{await call('logout',{})}catch(e){}signedOut()})));if(!sheet.open)sheet.showModal()}
+    btn('link danger','Выйти',async e=>{const b=e.currentTarget;if(queue.length&&!b.dataset.sure){b.disabled=true;await flush();b.disabled=false;if(queue.length){b.dataset.sure=1;b.textContent='Не отправлено записей: '+queue.length+'. Всё равно выйти?';return}}queue=[];saveQueue();try{await call('logout',{})}catch(e){}signedOut()})));if(!sheet.open)sheet.showModal()}
 
 /* Камера. Возвращает снятые фото, уже уменьшенные; оригиналы не сохраняются и не отправляются */
 function shrink(src,w,h){const c=document.createElement('canvas');let side=560,q=.72,out='';for(let i=0;i<9;i++){const k=Math.min(1,side/Math.max(w,h));c.width=Math.max(1,Math.round(w*k));c.height=Math.max(1,Math.round(h*k));const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(src,0,0,c.width,c.height);out=c.toDataURL('image/jpeg',q);if(out.length<42000)return out;if(q>.5)q-=.11;else side=Math.round(side*.8)}return out.length<45000?out:''}
@@ -154,19 +182,22 @@ function camera(only,limit){return new Promise(done=>{const cam=$('cam'),got=[];
   const max=()=>limit||MODES.find(m=>m[0]===mode)[2];
   const stop=()=>{clearInterval(scan);if(stream)stream.getTracks().forEach(t=>t.stop());stream=null},end=r=>{if(over)return;over=true;stop();document.removeEventListener('visibilitychange',away);cam.oncancel=null;cam.close();cam.replaceChildren();done(r||null)};
   const video=el('video',{playsinline:'',muted:'',autoplay:''});video.muted=true;
-  const shoot=el('button',{id:'shoot',type:'button','aria-label':'Снять',disabled:''}),stack=el('div',{class:'stack'}),ready=btn('','Готово',()=>end({mode,pics:got})),view=el('div',{class:'why'},el('p',{text:'Включаю камеру…'})),scene=el('div',{class:'scene'},view),aim=el('div',{class:'aim'}),tip=el('div',{class:'tip',role:'status'},el('span')),strip=el('div',{class:'modes',role:'group','aria-label':'Режим камеры'});
+  const shoot=el('button',{id:'shoot',type:'button','aria-label':'Снять',disabled:''}),stack=el('div',{class:'stack'}),ready=btn('','Готово',()=>end({mode,pics:got})),view=el('div',{class:'why'},el('p',{text:'Включаю камеру…'})),scene=el('div',{class:'scene'},view),aim=el('div',{class:'aim'}),tip=el('div',{class:'tip',role:'status'},el('span')),strip=el('div',{class:'modes',role:'group','aria-label':'Режим камеры'}),kind=el('div',{class:'kind',role:'group','aria-label':'Что снимаем'});
+  [['code','Штрихкод'],['list','Состав']].forEach(([v,t])=>{const b=btn('',t,()=>{scan3=v;paint()});b.dataset.v=v;kind.append(b)});
   const hint=t=>{tip.firstChild.textContent=t;tip.hidden=!t};
-  const paint=()=>{[...strip.children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===mode));const c=mode==='check';aim.hidden=!c||!video.isConnected;stack.hidden=c;stack.replaceChildren(...got.length?[el('img',{src:got[got.length-1].data,alt:'Последнее фото'}),el('b',{text:String(got.length)})]:[]);ready.hidden=c||!got.length;
-    hint(c?'Наведи на штрихкод':got.length>max()?'В этом режиме до '+max()+' фото, лишние не добавятся':mode==='cook'&&!got.length?'Сними продукты: холодильник, полки, упаковки':'');
-    clearInterval(scan);if(c){loadZx().catch(()=>hint('Не загрузилось, проверь связь'));scan=setInterval(look,280)}};
+  const paint=()=>{[...strip.children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===mode));const c=mode==='check',list=c&&scan3==='list';kind.hidden=!c;[...kind.children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===scan3));aim.classList.toggle('tall',list);aim.hidden=!c||!video.isConnected;stack.hidden=c;stack.replaceChildren(...got.length?[el('img',{src:got[got.length-1].data,alt:'Последнее фото'}),el('b',{text:String(got.length)})]:[]);ready.hidden=c||!got.length;
+    hint(list?'Список ингредиентов целиком в рамку':c?'Наведи на штрихкод':got.length>max()?'В этом режиме до '+max()+' фото, лишние не добавятся':mode==='cook'&&!got.length?'Сними продукты: холодильник, полки, упаковки':'');
+    clearInterval(scan);if(c&&!list){loadZx().catch(()=>hint('Не загрузилось, проверь связь'));scan=setInterval(look,280)}};
   const found=code=>{if(!code||over)return false;navigator.vibrate?.(60);end({mode:'check',code});return true};
-  let busy=false;const look=async()=>{if(busy||mode!=='check'||!video.videoWidth||!stream)return;busy=true;try{found((await loadZx())(draw2(video,video.videoWidth,video.videoHeight,1000)))}catch(e){}busy=false};
+  let busy=false;const look=async()=>{if(busy||mode!=='check'||scan3!=='code'||!video.videoWidth||!stream)return;busy=true;try{found((await loadZx())(draw2(video,video.videoWidth,video.videoHeight,1000)))}catch(e){}busy=false};
   const add=d=>{if(over)return;if(got.length>=max())return hint('Уже '+max()+' фото, нажми «Готово»');got.push({id:uid(),data:d});paint();if(only&&got.length>=max())end({mode,pics:got})};
-  const files=async i=>{const l=[...i.files];i.value='';for(const f of l.slice(0,mode==='check'?1:20)){try{if(mode==='check'){const read=await loadZx(),code=await fromFile(f,x=>read(draw2(x,x.naturalWidth,x.naturalHeight,1600))||read(draw2(x,x.naturalWidth,x.naturalHeight,800)));if(!found(code))hint('Штрихкод не найден, сними ближе')}else add(await fromFile(f,x=>draw2(x,x.naturalWidth,x.naturalHeight,1280).toDataURL('image/jpeg',.8)))}catch(e){hint('Фото не открылось')}if(over)return}};
+  const files=async i=>{const l=[...i.files];i.value='';for(const f of l.slice(0,mode==='check'?1:20)){try{if(mode==='check'&&scan3==='list')end({mode,pic:await fromFile(f,x=>draw2(x,x.naturalWidth,x.naturalHeight,2200))});else if(mode==='check'){const read=await loadZx(),code=await fromFile(f,x=>read(draw2(x,x.naturalWidth,x.naturalHeight,1600))||read(draw2(x,x.naturalWidth,x.naturalHeight,800)));if(!found(code))hint('Штрихкод не найден, сними ближе')}else add(await fromFile(f,x=>draw2(x,x.naturalWidth,x.naturalHeight,1280).toDataURL('image/jpeg',.8)))}catch(e){hint('Фото не открылось')}if(over)return}};
+  /* Только то, что в рамке: меньше лишнего текста и быстрее */
+  const cut=()=>{const v=video.getBoundingClientRect(),a=aim.getBoundingClientRect(),k=Math.max(v.width/video.videoWidth,v.height/video.videoHeight),w=Math.min(video.videoWidth,a.width/k),h=Math.min(video.videoHeight,a.height/k),c=document.createElement('canvas');c.width=Math.round(w);c.height=Math.round(h);c.getContext('2d').drawImage(video,(video.videoWidth-w)/2,(video.videoHeight-h)/2,w,h,0,0,c.width,c.height);return c};
   const lib=el('input',{type:'file',accept:'image/*',multiple:'','aria-label':'Выбрать из галереи'});lib.onchange=()=>files(lib);
-  shoot.onclick=async()=>{if(!video.videoWidth)return;if(mode==='check'){try{if(!found((await loadZx())(draw2(video,video.videoWidth,video.videoHeight,1600))))hint('Штрихкод не найден, поднеси ближе')}catch(e){hint('Не загрузилось, проверь связь')}}else add(draw2(video,video.videoWidth,video.videoHeight,1280).toDataURL('image/jpeg',.8))};
+  shoot.onclick=async()=>{if(!video.videoWidth)return;if(mode==='check'&&scan3==='list')end({mode,pic:cut()});else if(mode==='check'){try{if(!found((await loadZx())(draw2(video,video.videoWidth,video.videoHeight,1600))))hint('Штрихкод не найден, поднеси ближе')}catch(e){hint('Не загрузилось, проверь связь')}}else add(draw2(video,video.videoWidth,video.videoHeight,1280).toDataURL('image/jpeg',.8))};
   if(!only)MODES.forEach(([m,t])=>{const b=btn('',t,()=>{mode=m;paint()});b.dataset.m=m;strip.append(b)});
-  cam.replaceChildren(el('div',{class:'bar'},btn('','Отмена',()=>end()),ready),scene,only?'':strip,el('div',{class:'low'},el('div',{},stack),shoot,el('label',{class:'lib'},el('span',{text:'Галерея'}),lib)));scene.append(aim,tip);cam.oncancel=e=>{e.preventDefault();end()};cam.showModal();paint();
+  cam.replaceChildren(el('div',{class:'bar'},btn('','Отмена',()=>end()),ready),scene,only?'':strip,el('div',{class:'low'},el('div',{},stack),shoot,el('label',{class:'lib'},el('span',{text:'Галерея'}),lib)));scene.append(aim,tip,kind);cam.oncancel=e=>{e.preventDefault();end()};cam.showModal();paint();
   const on=async()=>{try{if(!navigator.mediaDevices?.getUserMedia)throw new Error();const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920}},audio:false});if(over||stream){s.getTracks().forEach(t=>t.stop());return}
       stream=s;video.srcObject=s;if(view.isConnected)view.replaceWith(video);await video.play();shoot.disabled=false;paint()}
     catch(e){if(over)return;stop();shoot.disabled=true;const n=el('input',{type:'file',accept:'image/*',capture:'environment','aria-label':'Снять обычной камерой'});n.onchange=()=>files(n);view.replaceChildren(el('p',{text:e.name==='NotAllowedError'?'Нет разрешения на камеру внутри сайта. Можно снять обычной камерой телефона.':'Камера внутри сайта не включилась. Можно снять обычной камерой телефона.'}),el('label',{class:'big file'},'Открыть камеру',n));if(video.isConnected)video.replaceWith(view);paint()}};
@@ -178,19 +209,35 @@ const foodsOf=id=>data.foods.filter(f=>f.owner===id);
 
 /* Режим «Можно ли мне?»: в базу уходит только номер штрихкода */
 const VERDICT={ok:['Подходит','ok'],warn:['Осторожно','test'],no:['Лучше не надо','no'],none:['Мало данных','wait']};
+const shootAgain=v=>{sheet.close();mode3='check';scan3=v;snap()};
+function verdicts(p,photo,mineIs){return data.people.map(x=>{const r=judge(p,x,foodsOf(x.id)),v=VERDICT[r.v];if(x.id===me)mineIs(r);const why=[...r.no,...r.warn,...r.unknown.map(t=>'не отмечено в опросе: '+t)];if(!r.full)why.push(photo?'не нашёл знакомых ингредиентов':'в базе нет состава');else if(r.v==='none'&&!why.length)why.push('не с чем сравнить: в составе нет знакомых групп');
+    return el('div',{class:'verdict '+v[1]},data.people.length>1?el('span',{class:'s',text:x.name}):null,el('b',{text:photo&&r.v==='ok'?'Плохого не нашёл':v[0]}),r.v==='ok'?el('span',{class:'s',text:'По опросу и списку ничего плохого: '+r.ok.join(', ')}):el('ul',{},...why.map(t=>el('li',{text:t}))),x.note?el('span',{class:'s',text:'Заметка из опроса: '+x.note}):null)})}
+/* Чтение состава: библиотека и словарь лежат на нашем сайте, фото телефон не покидает */
+let ocr;async function readText(pic,on){if(!window.Tesseract)await(ocr||(ocr=new Promise((ok,bad)=>{const s=el('script',{src:'ocr.js'});s.onload=ok;s.onerror=()=>{ocr=null;s.remove();bad(new Error())};document.head.append(s)})));
+  const at=f=>new URL(f,location.href).href,w=await Tesseract.createWorker('lav',1,{workerPath:at('ocr-worker.js'),corePath:at('ocr-core.js'),langPath:at('.').replace(/\/$/,''),workerBlobURL:false,gzip:true,logger:m=>on(m.status==='recognizing text'?m.progress:0),errorHandler(){}});
+  try{return(await w.recognize(pic,{rotateAuto:true})).data.text.trim()}finally{w.terminate()}}
+async function openLabel(pic){const bar=el('i'),state=el('p',{class:'s',text:'Готовлю чтение. В первый раз загружается около 5 МБ…'}),o={text:'',name:''},view=el('img',{class:'label',alt:'Фото состава'});view.src=pic.toDataURL('image/jpeg',.6);
+  const again=()=>btn('link','Снять состав ещё раз',()=>shootAgain('list'));openInfo('Состав',[view,el('div',{class:'empty reading',role:'status'},state,el('div',{class:'load'},bar))]);const body=sheet.querySelector('.body');let bad=false;
+  try{o.text=await readText(pic,p=>{if(p){state.textContent='Читаю состав… '+Math.round(p*100)+' %';bar.style.width=Math.round(p*100)+'%'}})}catch(e){bad=true}
+  if(!body.isConnected||!sheet.open)return;let mineR,timer2;const out=el('div'),list=el('p',{class:'hint'}),text=area('Прочитанный текст, ошибки можно исправить',o,'text','Сюда можно вставить состав текстом'),box=text.querySelector('textarea');box.rows=7;
+  const count=()=>{const p=readLabel(o.text);mineR=null;if(p.words<3){out.replaceChildren(el('div',{class:'empty',text:bad?'Чтение не загрузилось. Проверь связь или вставь текст ниже.':'Текст не прочитался. Сними ближе, ровно и при хорошем свете.'}));list.textContent='';return}
+    out.replaceChildren(...verdicts(p,true,r=>mineR=r));const f=t=>bare(t).map(x=>FOUND[x]||x).join(', ');list.textContent=[p.ingredients_tags.length?'Нашёл: '+f(p.ingredients_tags):'',p.traces_tags.length?'Возможны следы: '+f(p.traces_tags):''].filter(Boolean).join('. ')};
+  const old=box.oninput;box.oninput=()=>{old();clearTimeout(timer2);timer2=setTimeout(count,400)};count();
+  body.replaceChildren(view,out,list,text,el('p',{class:'hint',text:'Это подсказка, не решение врача. Фото может прочитаться с ошибкой: сверь текст с упаковкой. Фото не отправляется и не сохраняется.'}),line('Название продукта',o,'name','text',{placeholder:'Например: булочка'}),
+    btn('big','Добавить в мой список',()=>{if(!o.name.trim())return say('Напиши название продукта');openFood({id:uid(),name:o.name.trim(),status:mineR&&mineR.v==='no'?'no':'test',known:mineR?[...mineR.no,...mineR.warn][0]||'':'',next:'',owner:me,isNew:true})}),again())}
+const FOUND={wheat:'пшеница',rye:'рожь',barley:'ячмень или солод',spelt:'полба',gluten:'глютен',dairy:'молочное',eggs:'яйца',nuts:'орехи',peanuts:'арахис',soya:'соя',fish:'рыба',crustaceans:'ракообразные',meat:'мясо',rice:'рис',oat:'овёс',buckwheat:'гречка',corn:'кукуруза',cocoa:'какао',coffee:'кофе',caffeine:'кофеин',alcohol:'алкоголь',mushrooms:'грибы',garlic:'чеснок',onion:'лук',tomato:'томаты',honey:'мёд',sugar:'сахар',banana:'банан',vegetable:'овощи',fruit:'фрукты'};
 async function openCheck(code){const o={code};
-  const again=()=>[line('Номер под штрихкодом',o,'code','text',{inputmode:'numeric',autocomplete:'off'}),btn('link','Проверить этот номер',()=>/^\d{8,14}$/.test(o.code.trim())?openCheck(o.code.trim()):say('Напиши 8–13 цифр')),btn('link','Снять ещё раз',()=>{sheet.close();mode3='check';snap()})];
+  const again=()=>[line('Номер под штрихкодом',o,'code','text',{inputmode:'numeric',autocomplete:'off'}),btn('link','Проверить этот номер',()=>/^\d{8,14}$/.test(o.code.trim())?openCheck(o.code.trim()):say('Напиши 8–13 цифр')),btn('link','Снять штрихкод ещё раз',()=>shootAgain('code'))];
   openInfo('Можно ли мне?',[el('div',{class:'empty',text:'Ищу продукт…'})]);const body=sheet.querySelector('.body');let p;
   try{const r=await fetch('https://world.openfoodfacts.org/api/v2/product/'+encodeURIComponent(code)+'?fields=product_name,product_name_ru,product_name_lv,product_name_en,brands,ingredients_text,ingredients_text_ru,ingredients_text_lv,ingredients_text_en,ingredients_tags,ingredients_hierarchy,allergens_tags,traces_tags,categories_tags',{credentials:'omit',signal:AbortSignal.timeout?.(20000)});if(!r.ok&&r.status!==404)throw new Error();p=(await r.json()).product}
   catch(e){if(body.isConnected)body.replaceChildren(el('div',{class:'empty',text:'База продуктов не ответила. Проверь связь.'}),...again());return}
   if(!body.isConnected||!sheet.open)return;
-  if(!p){body.replaceChildren(el('div',{class:'empty',text:'Этого продукта нет в открытой базе. Прочитай состав на упаковке.'}),...again());return}
+  if(!p){body.replaceChildren(el('div',{class:'empty',text:'Этого продукта нет в открытой базе. Сфотографируй состав, и сайт прочитает его сам.'}),btn('big','Сфотографировать состав',()=>shootAgain('list')),...again());return}
   const one=k=>p[k+'_ru']||p[k+'_lv']||p[k+'_en']||p[k]||'',name=[one('product_name')||'Без названия',(p.brands||'').split(',')[0]].filter(Boolean).join(', '),text=one('ingredients_text'),all=bare(p.allergens_tags).map(a=>ALLERG[a]||a);let mineR;
-  const cards=data.people.map(x=>{const r=judge(p,x,foodsOf(x.id)),v=VERDICT[r.v];if(x.id===me)mineR=r;const why=[...r.no,...r.warn,...r.unknown.map(t=>'не отмечено в опросе: '+t)];if(!r.full)why.push('в базе нет состава');else if(r.v==='none'&&!why.length)why.push('не с чем сравнить: в составе нет знакомых групп');
-    return el('div',{class:'verdict '+v[1]},data.people.length>1?el('span',{class:'s',text:x.name}):null,el('b',{text:v[0]}),r.v==='ok'?el('span',{class:'s',text:'По опросу и списку ничего плохого: '+r.ok.join(', ')}):el('ul',{},...why.map(t=>el('li',{text:t}))),x.note?el('span',{class:'s',text:'Заметка из опроса: '+x.note}):null)});
+  const cards=verdicts(p,false,r=>mineR=r);
   const reason=mineR?[...mineR.no,...mineR.warn][0]||'':'';
   body.replaceChildren(el('h2',{text:name}),...cards,el('span',{class:'lab',text:'Состав'}),el('div',{class:'group text',text:text||'В базе не указан'}),all.length?el('div',{class:'group text sub',text:'Аллергены: '+all.join(', ')}):'',el('p',{class:'hint',text:'Это подсказка, не решение врача. База открытая и может ошибаться: сверь состав с упаковкой.'}),
-    btn('big','Записать, что съедено',()=>{draft=Object.assign(blank(),{food:name});openEntry(draft)}),btn('link','Добавить в мой список',()=>openFood({id:uid(),name,status:mineR&&mineR.v==='no'?'no':'test',known:reason,next:'',owner:me,isNew:true})),...again())}
+    btn('big','Записать, что съедено',()=>{draft=Object.assign(blank(),{food:name});openEntry(draft)}),btn('link','Проверить по фото состава',()=>shootAgain('list')),btn('link','Добавить в мой список',()=>openFood({id:uid(),name,status:mineR&&mineR.v==='no'?'no':'test',known:reason,next:'',owner:me,isNew:true})),...again())}
 
 /* Режим «Что приготовить»: сайт готовит запрос, рецепты пишет AI-приложение, которое выберет человек */
 const WISH=['Горячее','Холодное','Салат','Суп','Завтрак','Десерт','Сытно','Лёгкое','До 20 минут'];
@@ -210,11 +257,13 @@ function openCook(pics){const o={wish:'',text:'',with:me},others=data.people.fil
 function draw(){app.replaceChildren(...{today:viewToday,log:viewLog,foods:viewFoods,help:viewHelp,enter:viewEnter}[tab]().filter(Boolean));loadPics(app)}
 function nav(){document.querySelector('nav').hidden=tab==='enter';document.querySelectorAll('nav [data-tab]').forEach(b=>b.dataset.tab===tab?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'))}
 function show(t){tab=t;nav();draw();scrollTo(0,0)}
-function take(d){data=d;me=d.me;if(!person(who))who=me}
-async function refresh(){if(!token)return;try{take(await call('load',{}));if(!sheet.open&&!$('cam').open&&document.activeElement?.type!=='search')draw()}catch(e){if(token)say('Нет связи, список может быть старым')}}
+function take(d){const was=me;data=d;me=d.me;if(was!==me)try{queue=JSON.parse(recall('queue')||'[]').filter(q=>q.owner===me).map(q=>(q.sent=0,q))}catch(e){queue=[]}queue.forEach(q=>put(q.list,shown(q)));if(!person(who))who=me}
+/* Ответ, начатый до сохранения, уже устарел: спросить ещё раз */
+async function load(){for(let i=0;;i++){const r=rev,d=await call('load',{});if(r===rev||i>2)return d}}
+async function refresh(){if(!token)return;flush();try{const d=await load(),was=JSON.stringify(data);take(d);cache();if(JSON.stringify(data)!==was)calm()}catch(e){if(token)say(queue.length?'Нет связи. Записи в телефоне, отправлю позже':'Нет связи, список может быть старым')}}
 document.querySelectorAll('nav [data-tab]').forEach(b=>b.onclick=()=>{show(b.dataset.tab);refresh()});
 $('snap').onclick=snap;
 sheet.onclick=e=>{if(e.target===sheet)sheet.close()};
 let ready=false;document.addEventListener('visibilitychange',()=>{if(ready&&!document.hidden)refresh()});
-async function start(){if(!token)return show('enter');try{take(await call('load',{}));ready=true;show('today')}catch(e){if(token)app.replaceChildren(head('Не открылось'),el('div',{class:'empty',text:e.message}),btn('link','Попробовать ещё раз',start))}}
+async function start(){if(!token)return show('enter');try{const c=JSON.parse(recall('cache')||'null');if(c&&c.me){take(c);ready=true;show('today');return refresh()}}catch(e){}try{take(await load());cache();ready=true;show('today');flush()}catch(e){if(token)app.replaceChildren(head('Не открылось'),el('div',{class:'empty',text:e.message}),btn('link','Попробовать ещё раз',start))}}
 start();

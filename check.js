@@ -24,4 +24,25 @@ function judge(p,person,foods){const what=bare([...(p.ingredients_tags||[]),...(
   foods.forEach(f=>{if(known(f.name).some(re=>has(what,re)||has(kind,re))){const t=f.name+(f.known?': '+f.known:'');if(f.status==='no')no.push('пока нельзя: '+t);else if(f.status==='test')warn.push('ещё проверяется: '+t);else ok.push(f.name.toLowerCase())}});
   const full=(p.ingredients_tags||[]).length>0;
   return{v:no.length?'no':warn.length?'warn':full&&!unknown.length&&ok.length?'ok':'none',no,warn,ok,unknown,full}}
-if(typeof module!=='undefined')module.exports={judge,known};
+/* Состав по фото: слова с этикетки (латышский, английский, русский, немного литовского и эстонского) → те же метки, что в открытой базе */
+const flat=s=>String(s).toLowerCase().replace(/ё/g,'е').normalize('NFD').replace(/[\u0300-\u0305\u0307-\u036f]/g,'').normalize('NFC');
+const STEMS={wheat:'kviesu kviesi wheat пшени kvieci nisu mannas semolina',rye:'rudzu rye ржан rugi rukki',barley:'miezu iesala barley malt ячмен солод',spelt:'speltas spelt полб',gluten:'gluten глютен клейковин lipekl',
+  dairy:'piens piena pienu sukal sviests sviesta krejum siers siera biezpien jogurt kefir laktoz milk whey butter cream cheese yogurt lactose молок молоч сливк сливоч сметан сыр сыворот творог йогурт кефир лактоз pieno piima',
+  eggs:'olas olu ola egg eggs яйц яичн kiausini muna',nuts:'nut nuts riekst mandel lazdu pistacij hazelnut almond walnut cashew орех миндал фундук',peanuts:'zemesriekst peanut арахис',soya:'sojas soja soy soya соев соя',
+  fish:'zivs zivju lasis lasa tunci fish salmon tuna рыб лосос тунец',crustaceans:'garnel krab shrimp prawn креветк краб',meat:'galas gala cukgal liellop vistas titar skink bekon desa meat pork beef chicken turkey ham bacon мяс свин говя кури индей ветчин бекон',
+  rice:'risu risi rice рис рисов',oat:'auzu auzas oat oats овся',buckwheat:'griku griki buckwheat гречн гречк',corn:'kukuruz corn maize кукуруз',cocoa:'kakao cocoa chocolate sokolad какао шоколад',coffee:'kafija kafijas coffee кофе',caffeine:'kofein caffeine кофеин',alcohol:'alkohol etilspirt alcohol алкогол',
+  mushrooms:'senes senu sampinjon mushroom гриб шампиньон',garlic:'kiplok garlic чеснок чесноч',onion:'sipol onion лук луков',tomato:'tomat tomato томат помидор',honey:'medus honey мед медов',sugar:'cukur sugar сахар',banana:'banan banana банан',
+  vegetable:'darzen burkan kabac kartupel vegetable carrot potato овощ морков картоф',fruit:'augl abol zemen avene fruit apple strawberry фрукт яблок клубник'};
+const SHORT=new Set('nut nuts ola olu egg eggs сыр рис лук мед соя ham soy oat oats rye corn milk fish meat rice malt gala desa лосос краб krab muna medus lasa lasis nisu soja'.split(' '));
+const PLANT=/(kokosriekstu|kokosa?|mandelu|auzu|sojas|risu|zemesriekstu|kakao|coconut|almond|oat|soya?|rice|peanut|cocoa|кокосов\S*|миндальн\S*|овсян\S*|соев\S*|рисов\S*|арахисов\S*|какао)[\s-]+(pien\S*|sviest\S*|krejum\S*|milk|butter|cream|молок\S*|масл\S*|сливк\S*)/g;
+const FREE=/(^|[\s(])(bez|без)\s+\S+|\S+[\s-]+free(?=$|[\s,.;)])/g,MAY=/(var satur|pedas|pedu|may contain|traces|может содерж|могут содерж|след[ыо]|gali b|voib sis)/;
+function off1(a,b){if(Math.abs(a.length-b.length)>1)return false;let i=0,j=0,d=0;while(i<a.length&&j<b.length){if(a[i]===b[j]){i++;j++;continue}if(++d>1)return false;if(a.length>b.length)i++;else if(b.length>a.length)j++;else{i++;j++}}return d+(a.length-i)+(b.length-j)<=1}
+const same=(w,s)=>SHORT.has(s)?w===s||s.length>3&&w.startsWith(s):w.startsWith(s)||s.length>5&&w.length>=s.length&&off1(w.slice(0,s.length),s);
+const LIST=Object.entries(STEMS).flatMap(([t,s])=>s.split(' ').map(x=>[t,x]));
+function tagsOf(text){const out=new Set();(text.match(/[\p{L}]+/gu)||[]).forEach(w=>{if(w.length>2)LIST.forEach(([t,s])=>same(w,s)&&out.add('en:'+t))});return[...out]}
+function readLabel(text){const plain=flat(text).replace(/-\s*\n\s*/g,'').replace(FREE,' ').replace(PLANT,'$1');const main=[],may=[];
+  /* «Может содержать…» действует до точки */
+  plain.split(/[.!?](?=\s|$)|\n\s*\n/).forEach(p=>{const m=MAY.exec(p);if(!m)main.push(p);else if(/^(pedas|pedu|traces|след)/.test(m[0]))may.push(p);else{main.push(p.slice(0,m.index));may.push(p.slice(m.index))}});
+  const has=tagsOf(main.join('\n')),words=(plain.match(/\p{L}{3,}/gu)||[]).length;
+  return{ingredients_tags:has,traces_tags:tagsOf(may.join('\n')).filter(t=>!has.includes(t)),ingredients_text:text,words}}
+if(typeof module!=='undefined')module.exports={judge,known,readLabel};
