@@ -50,7 +50,7 @@ function viewToday(){const now=iso(new Date()),all=sorted(),wait=own()?all.filte
   const top=head('Сегодня',over[0].toUpperCase()+over.slice(1)),p=person(who);
   if(person(me))top.append(el('button',{class:'ava',type:'button','aria-label':'Профиль: '+person(me).name,on:openProfile,text:person(me).name.trim()[0].toUpperCase()}));
   const poll=who===me&&p&&!p.done?el('button',{class:'cook',type:'button',style:'width:100%;text-align:left',on:()=>openPerson(p)},el('span',{},el('span',{class:'t',text:'Короткий опрос о еде'}),el('span',{class:'s',text:'1–2 минуты, потом меньше вопросов'})),el('span',{class:'s','aria-hidden':'true',text:'›'})):null;
-  const out=[top,whose(),own()?btn('big','Сфотографировать еду',shootMeal):null,own()?btn('link','Записать без фото',()=>openEntry()):null,poll];
+  const out=[top,whose(),own()?btn('soft','Записать без фото',()=>openEntry()):null,poll];
   data.links.filter(l=>!l.ok&&!l.mine).forEach(l=>out.push(linkCard(l)));
   if(wait.length)out.push(el('h2',{text:'Как живот после еды?'}),...wait.map(askCard));
   if(done.length)out.push(el('h2',{text:'Записано'}),el('div',{class:'group'},...done.map(entryRow)));
@@ -110,10 +110,13 @@ function openSheet(title,item,fn,list,check,kids,after,view){const err=el('div',
 
 function photoBox(e){const box=el('div',{}),paint=()=>{const list=[...ids(e).map(id=>({id})),...e.fresh],row=el('div',{class:'pics'});
     list.forEach(p=>{const i=el('img',{alt:'Фото еды'});if(p.data)i.src=p.data;else i.dataset.pic=p.id;row.append(el('div',{},i,el('button',{type:'button','aria-label':'Убрать фото',text:'×',on:()=>{e.photos=ids(e).filter(x=>x!==p.id).join(',');e.fresh=e.fresh.filter(x=>x.id!==p.id);paint()}})))});
-    box.replaceChildren(list.length?row:'',list.length<MAXPIC?btn('soft',list.length?'Добавить ещё фото':'Добавить фото',async()=>{e.fresh.push(...await camera(MAXPIC-list.length));paint()}):'');box.firstChild&&(box.lastChild.style.marginTop='10px');loadPics(box)};paint();return box}
+    box.replaceChildren(list.length?row:'',list.length<MAXPIC?btn('soft',list.length?'Добавить ещё фото':'Добавить фото',async()=>{const got=await camera('eat',MAXPIC-list.length);if(got)e.fresh.push(...await small(got.pics));paint()}):'');box.firstChild&&(box.lastChild.style.marginTop='10px');loadPics(box)};paint();return box}
 function readEntry(e){const l=levelOf(e.level),T=(a,v)=>(a.find(x=>x[0]===v)||[])[1],rows=[['Когда',dayName(e.date)+', '+e.time],['Живот',l[1]],['Что именно',e.symptoms],['Через',e.after&&e.after+' ч'],['Вкус',T(TASTE,e.taste)],['Настроение',T(MOOD,e.mood)],['Что ещё было',e.context],['Заметка',e.note]].filter(r=>r[1]);
   const row=el('div',{class:'pics'},...ids(e).map(id=>el('img',{alt:'Фото еды','data-pic':id})));openSheet(person(e.owner).name,e,'','',null,[el('h2',{text:e.food}),row,el('div',{class:'group',style:'margin-top:12px'},...rows.map(r=>el('div',{class:'row'},el('span',{text:r[0]}),el('span',{class:'s',text:r[1]}))))],null,true);loadPics(row)}
-async function shootMeal(){const got=await camera(MAXPIC);if(!got.length)return;const old=draft&&(draft.food||draft.fresh.length)?draft:null;draft=old||blank();draft.fresh=[...draft.fresh,...got].slice(0,MAXPIC);openEntry(draft)}
+const small=async l=>(await Promise.all(l.map(async p=>({id:p.id,data:await fromUrl(p.data,x=>shrink(x,x.naturalWidth,x.naturalHeight)).catch(()=>'')})))).filter(p=>p.data);
+let mode3='eat';
+async function snap(){const got=await camera();if(!got)return;mode3=got.mode;if(who!==me){who=me;draw()}if(got.mode==='check')return openCheck(got.code);if(got.mode==='cook')return openCook(got.pics);shootMeal(await small(got.pics))}
+function shootMeal(got){if(!got.length)return say('Фото не получилось, попробуй ещё раз');const old=draft&&(draft.food||draft.fresh.length)?draft:null;draft=old||blank();draft.fresh=[...draft.fresh,...got].slice(0,MAXPIC);openEntry(draft)}
 function openEntry(e){if(e&&e.owner!==me)return readEntry(e);if(!e){if(!draft)draft=blank();else if(!draft.food&&!draft.fresh.length){const id=draft.id;draft=Object.assign(blank(),{id})}e=draft}
   const more=el('div',{}),paint=()=>{more.replaceChildren();if(e.level==='3')more.append(el('div',{class:'err',text:'Чёрный стул, рвота с кровью, обморок или боль не проходит: звоните 113'}));if(e.level&&e.level!=='0')more.append(pick('Что именно?',SYM.map(x=>[x,x]),e,'symptoms',true),line('Через сколько часов',e,'after','text',{inputmode:'decimal',placeholder:'1,5'}))};paint();
   const food=area('Что съедено?',e,'food','Например: гречка, овощи, соус'),box=food.querySelector('textarea'),fast=el('div',{class:'chips scroll',role:'group','aria-label':'Быстро добавить'});
@@ -141,27 +144,76 @@ function openProfile(){const p=person(me),o={login:''},rows=data.links.filter(l=
 
 /* Камера. Возвращает снятые фото, уже уменьшенные; оригиналы не сохраняются и не отправляются */
 function shrink(src,w,h){const c=document.createElement('canvas');let side=560,q=.72,out='';for(let i=0;i<9;i++){const k=Math.min(1,side/Math.max(w,h));c.width=Math.max(1,Math.round(w*k));c.height=Math.max(1,Math.round(h*k));const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(src,0,0,c.width,c.height);out=c.toDataURL('image/jpeg',q);if(out.length<42000)return out;if(q>.5)q-=.11;else side=Math.round(side*.8)}return out.length<45000?out:''}
-async function fromFile(f){const u=URL.createObjectURL(f),i=new Image();try{await new Promise((ok,bad)=>{i.onload=ok;i.onerror=bad;i.src=u});return shrink(i,i.naturalWidth,i.naturalHeight)}finally{URL.revokeObjectURL(u)}}
-function camera(max){return new Promise(done=>{const cam=$('cam'),got=[];let stream=null,over=false;
-  const stop=()=>{if(stream)stream.getTracks().forEach(t=>t.stop());stream=null},end=keepAll=>{if(over)return;over=true;stop();document.removeEventListener('visibilitychange',away);cam.oncancel=null;cam.close();cam.replaceChildren();done(keepAll?got:[])};
+async function fromUrl(u,fn){const i=new Image();await new Promise((ok,bad)=>{i.onload=ok;i.onerror=bad;i.src=u});return fn(i)}
+async function fromFile(f,fn){const u=URL.createObjectURL(f);try{return await fromUrl(u,fn)}finally{URL.revokeObjectURL(u)}}
+function draw2(src,w,h,side){const k=Math.min(1,side/Math.max(w,h)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(w*k));c.height=Math.max(1,Math.round(h*k));const g=c.getContext('2d',{willReadFrequently:true});g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(src,0,0,c.width,c.height);return c}
+let zx;function loadZx(){return zx||(zx=new Promise((ok,bad)=>{const s=el('script',{src:'zxing.js'});s.onload=()=>{const Z=window.ZXing,r=new Z.MultiFormatReader(),F=Z.BarcodeFormat;r.setHints(new Map([[Z.DecodeHintType.POSSIBLE_FORMATS,[F.EAN_13,F.EAN_8,F.UPC_A,F.UPC_E]],[Z.DecodeHintType.TRY_HARDER,true]]));ok(c=>{try{return r.decode(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(c)))).getText()}catch(e){return''}})};s.onerror=()=>{zx=null;s.remove();bad(new Error())};document.head.append(s)}))}
+const MODES=[['cook','Что приготовить',20],['eat','Что съедено',MAXPIC],['check','Можно ли мне?',0]];
+/* Без режима: три на выбор. С режимом (добавить фото к записи): только он */
+function camera(only,limit){return new Promise(done=>{const cam=$('cam'),got=[];let stream=null,over=false,mode=only||mode3,scan=0;
+  const max=()=>limit||MODES.find(m=>m[0]===mode)[2];
+  const stop=()=>{clearInterval(scan);if(stream)stream.getTracks().forEach(t=>t.stop());stream=null},end=r=>{if(over)return;over=true;stop();document.removeEventListener('visibilitychange',away);cam.oncancel=null;cam.close();cam.replaceChildren();done(r||null)};
   const video=el('video',{playsinline:'',muted:'',autoplay:''});video.muted=true;
-  const shoot=el('button',{id:'shoot',type:'button','aria-label':'Снять',disabled:''}),stack=el('div',{class:'stack'}),ready=btn('','Готово',()=>end(true)),view=el('div',{class:'why'},el('p',{text:'Включаю камеру…'}));ready.hidden=true;
-  const add=d=>{if(!d)return say('Фото не получилось, попробуй ещё раз');got.push({id:uid(),data:d});stack.replaceChildren(el('img',{src:d,alt:'Последнее фото'}),el('b',{text:String(got.length)}));ready.hidden=false;if(got.length>=max)end(true)};
-  const files=async i=>{for(const f of [...i.files].slice(0,max-got.length)){let d='';try{d=await fromFile(f)}catch(e){}if(over)return;add(d)}i.value=''};
+  const shoot=el('button',{id:'shoot',type:'button','aria-label':'Снять',disabled:''}),stack=el('div',{class:'stack'}),ready=btn('','Готово',()=>end({mode,pics:got})),view=el('div',{class:'why'},el('p',{text:'Включаю камеру…'})),scene=el('div',{class:'scene'},view),aim=el('div',{class:'aim'}),tip=el('div',{class:'tip',role:'status'},el('span')),strip=el('div',{class:'modes',role:'group','aria-label':'Режим камеры'});
+  const hint=t=>{tip.firstChild.textContent=t;tip.hidden=!t};
+  const paint=()=>{[...strip.children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===mode));const c=mode==='check';aim.hidden=!c||!video.isConnected;stack.hidden=c;stack.replaceChildren(...got.length?[el('img',{src:got[got.length-1].data,alt:'Последнее фото'}),el('b',{text:String(got.length)})]:[]);ready.hidden=c||!got.length;
+    hint(c?'Наведи на штрихкод':got.length>max()?'В этом режиме до '+max()+' фото, лишние не добавятся':mode==='cook'&&!got.length?'Сними продукты: холодильник, полки, упаковки':'');
+    clearInterval(scan);if(c){loadZx().catch(()=>hint('Не загрузилось, проверь связь'));scan=setInterval(look,280)}};
+  const found=code=>{if(!code||over)return false;navigator.vibrate?.(60);end({mode:'check',code});return true};
+  let busy=false;const look=async()=>{if(busy||mode!=='check'||!video.videoWidth||!stream)return;busy=true;try{found((await loadZx())(draw2(video,video.videoWidth,video.videoHeight,1000)))}catch(e){}busy=false};
+  const add=d=>{if(over)return;if(got.length>=max())return hint('Уже '+max()+' фото, нажми «Готово»');got.push({id:uid(),data:d});paint();if(only&&got.length>=max())end({mode,pics:got})};
+  const files=async i=>{const l=[...i.files];i.value='';for(const f of l.slice(0,mode==='check'?1:20)){try{if(mode==='check'){const read=await loadZx(),code=await fromFile(f,x=>read(draw2(x,x.naturalWidth,x.naturalHeight,1600))||read(draw2(x,x.naturalWidth,x.naturalHeight,800)));if(!found(code))hint('Штрихкод не найден, сними ближе')}else add(await fromFile(f,x=>draw2(x,x.naturalWidth,x.naturalHeight,1280).toDataURL('image/jpeg',.8)))}catch(e){hint('Фото не открылось')}if(over)return}};
   const lib=el('input',{type:'file',accept:'image/*',multiple:'','aria-label':'Выбрать из галереи'});lib.onchange=()=>files(lib);
-  shoot.onclick=()=>{if(video.videoWidth)add(shrink(video,video.videoWidth,video.videoHeight))};
-  cam.replaceChildren(el('div',{class:'bar'},btn('','Отмена',()=>end(false)),el('b',{text:'Что съедено'}),ready),view,el('div',{class:'low'},stack,shoot,el('label',{class:'lib'},el('span',{text:'Галерея'}),lib)));cam.oncancel=e=>{e.preventDefault();end(false)};cam.showModal();
-  const on=async()=>{try{if(!navigator.mediaDevices?.getUserMedia)throw new Error();const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280}},audio:false});if(over||stream){s.getTracks().forEach(t=>t.stop());return}
-      stream=s;video.srcObject=s;if(view.isConnected)view.replaceWith(video);await video.play();shoot.disabled=false}
-    catch(e){if(over)return;stop();shoot.disabled=true;const n=el('input',{type:'file',accept:'image/*',capture:'environment','aria-label':'Снять обычной камерой'});n.onchange=()=>files(n);view.replaceChildren(el('p',{text:e.name==='NotAllowedError'?'Нет разрешения на камеру внутри сайта. Можно снять обычной камерой телефона.':'Камера внутри сайта не включилась. Можно снять обычной камерой телефона.'}),el('label',{class:'big file'},'Открыть камеру',n));if(video.isConnected)video.replaceWith(view)}};
+  shoot.onclick=async()=>{if(!video.videoWidth)return;if(mode==='check'){try{if(!found((await loadZx())(draw2(video,video.videoWidth,video.videoHeight,1600))))hint('Штрихкод не найден, поднеси ближе')}catch(e){hint('Не загрузилось, проверь связь')}}else add(draw2(video,video.videoWidth,video.videoHeight,1280).toDataURL('image/jpeg',.8))};
+  if(!only)MODES.forEach(([m,t])=>{const b=btn('',t,()=>{mode=m;paint()});b.dataset.m=m;strip.append(b)});
+  cam.replaceChildren(el('div',{class:'bar'},btn('','Отмена',()=>end()),ready),scene,only?'':strip,el('div',{class:'low'},el('div',{},stack),shoot,el('label',{class:'lib'},el('span',{text:'Галерея'}),lib)));scene.append(aim,tip);cam.oncancel=e=>{e.preventDefault();end()};cam.showModal();paint();
+  const on=async()=>{try{if(!navigator.mediaDevices?.getUserMedia)throw new Error();const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920}},audio:false});if(over||stream){s.getTracks().forEach(t=>t.stop());return}
+      stream=s;video.srcObject=s;if(view.isConnected)view.replaceWith(video);await video.play();shoot.disabled=false;paint()}
+    catch(e){if(over)return;stop();shoot.disabled=true;const n=el('input',{type:'file',accept:'image/*',capture:'environment','aria-label':'Снять обычной камерой'});n.onchange=()=>files(n);view.replaceChildren(el('p',{text:e.name==='NotAllowedError'?'Нет разрешения на камеру внутри сайта. Можно снять обычной камерой телефона.':'Камера внутри сайта не включилась. Можно снять обычной камерой телефона.'}),el('label',{class:'big file'},'Открыть камеру',n));if(video.isConnected)video.replaceWith(view);paint()}};
   const away=()=>{if(document.hidden){stop();shoot.disabled=true}else if(!stream&&video.isConnected)on()};document.addEventListener('visibilitychange',away);on()})}
 
+/* Окно без сохранения */
+function openInfo(title,kids){sheet.replaceChildren(el('div',{class:'top'},btn('','Закрыть',()=>sheet.close()),el('b',{id:'sheet-title',tabindex:'-1',autofocus:'',text:title}),el('span')),el('div',{class:'body'},...kids.filter(Boolean)));if(!sheet.open)sheet.showModal();sheet.scrollTop=0}
+const foodsOf=id=>data.foods.filter(f=>f.owner===id);
+
+/* Режим «Можно ли мне?»: в базу уходит только номер штрихкода */
+const VERDICT={ok:['Подходит','ok'],warn:['Осторожно','test'],no:['Лучше не надо','no'],none:['Мало данных','wait']};
+async function openCheck(code){const o={code};
+  const again=()=>[line('Номер под штрихкодом',o,'code','text',{inputmode:'numeric',autocomplete:'off'}),btn('link','Проверить этот номер',()=>/^\d{8,14}$/.test(o.code.trim())?openCheck(o.code.trim()):say('Напиши 8–13 цифр')),btn('link','Снять ещё раз',()=>{sheet.close();mode3='check';snap()})];
+  openInfo('Можно ли мне?',[el('div',{class:'empty',text:'Ищу продукт…'})]);const body=sheet.querySelector('.body');let p;
+  try{const r=await fetch('https://world.openfoodfacts.org/api/v2/product/'+encodeURIComponent(code)+'?fields=product_name,product_name_ru,product_name_lv,product_name_en,brands,ingredients_text,ingredients_text_ru,ingredients_text_lv,ingredients_text_en,ingredients_tags,ingredients_hierarchy,allergens_tags,traces_tags,categories_tags',{credentials:'omit',signal:AbortSignal.timeout?.(20000)});if(!r.ok&&r.status!==404)throw new Error();p=(await r.json()).product}
+  catch(e){if(body.isConnected)body.replaceChildren(el('div',{class:'empty',text:'База продуктов не ответила. Проверь связь.'}),...again());return}
+  if(!body.isConnected||!sheet.open)return;
+  if(!p){body.replaceChildren(el('div',{class:'empty',text:'Этого продукта нет в открытой базе. Прочитай состав на упаковке.'}),...again());return}
+  const one=k=>p[k+'_ru']||p[k+'_lv']||p[k+'_en']||p[k]||'',name=[one('product_name')||'Без названия',(p.brands||'').split(',')[0]].filter(Boolean).join(', '),text=one('ingredients_text'),all=bare(p.allergens_tags).map(a=>ALLERG[a]||a);let mineR;
+  const cards=data.people.map(x=>{const r=judge(p,x,foodsOf(x.id)),v=VERDICT[r.v];if(x.id===me)mineR=r;const why=[...r.no,...r.warn,...r.unknown.map(t=>'не отмечено в опросе: '+t)];if(!r.full)why.push('в базе нет состава');else if(r.v==='none'&&!why.length)why.push('не с чем сравнить: в составе нет знакомых групп');
+    return el('div',{class:'verdict '+v[1]},data.people.length>1?el('span',{class:'s',text:x.name}):null,el('b',{text:v[0]}),r.v==='ok'?el('span',{class:'s',text:'По опросу и списку ничего плохого: '+r.ok.join(', ')}):el('ul',{},...why.map(t=>el('li',{text:t}))),x.note?el('span',{class:'s',text:'Заметка из опроса: '+x.note}):null)});
+  const reason=mineR?[...mineR.no,...mineR.warn][0]||'':'';
+  body.replaceChildren(el('h2',{text:name}),...cards,el('span',{class:'lab',text:'Состав'}),el('div',{class:'group text',text:text||'В базе не указан'}),all.length?el('div',{class:'group text sub',text:'Аллергены: '+all.join(', ')}):'',el('p',{class:'hint',text:'Это подсказка, не решение врача. База открытая и может ошибаться: сверь состав с упаковкой.'}),
+    btn('big','Записать, что съедено',()=>{draft=Object.assign(blank(),{food:name});openEntry(draft)}),btn('link','Добавить в мой список',()=>openFood({id:uid(),name,status:mineR&&mineR.v==='no'?'no':'test',known:reason,next:'',owner:me,isNew:true})),...again())}
+
+/* Режим «Что приготовить»: сайт готовит запрос, рецепты пишет AI-приложение, которое выберет человек */
+const WISH=['Горячее','Холодное','Салат','Суп','Завтрак','Десерт','Сытно','Лёгкое','До 20 минут'];
+function limits(id){const p=person(id),f=foodsOf(id),by=s=>f.filter(x=>x.status===s).map(x=>x.name).join(', '),g=v=>KINDS.filter(k=>p[k[0]]===v).map(k=>k[1].toLowerCase()+(p[k[0]+'_why']?' ('+p[k[0]+'_why']+')':'')).join(', ');
+  return[['Можно',[g('yes'),by('ok')]],['По-разному',[g('mixed')]],['Ещё не проверено, не использовать',[by('test')]],['Нельзя',[g('no'),by('no')]],['Важно',[p.note]]].map(([t,l])=>[t,l.filter(Boolean).join(', ')]).filter(x=>x[1]).map(x=>x[0]+': '+x[1]).join('\n')}
+function openCook(pics){const o={wish:'',text:'',with:me},others=data.people.filter(p=>p.id!==me);let ask;
+  const make=()=>{const two=o.with!==me;ask.value='На фото продукты, которые есть дома. Сначала перечисли, что видишь, и отметь, в чём не уверен. Потом предложи 3 вкусных блюда: количество продуктов, шаги, время.\n'+(o.wish||o.text?'Хочется: '+[o.wish,o.text].filter(Boolean).join('. ')+'\n':'')+(two?'\nБлюдо для двоих. Оно должно подходить обоим, запреты каждого обязательны.\n\nПервый человек\n'+limits(me)+'\n\nВторой человек\n'+limits(o.with):'\nЧто мне можно\n'+limits(me))+'\n\nНе используй ничего из «Нельзя». Скрытый состав (соусы, упаковки) попроси проверить на упаковке.'};
+  const wish=area('Своими словами',o,'text','Например: мало молока, мука только безглютеновая'),wt=wish.querySelector('textarea'),old=wt.oninput;wt.oninput=()=>{old();make()};
+  const box=area('Запрос, его можно поправить',{a:''},'a');ask=box.querySelector('textarea');ask.rows=9;ask.oninput=null;
+  const copy=async()=>{try{await navigator.clipboard.writeText(ask.value);return true}catch(e){return false}};
+  const send=async()=>{const files=pics.map((p,i)=>new File([Uint8Array.from(atob(p.data.split(',')[1]),c=>c.charCodeAt(0))],'food-'+(i+1)+'.jpg',{type:'image/jpeg'}));const copied=copy();
+    if(!navigator.canShare?.({files})){say(await copied?'Запрос скопирован. Вставь его в AI-приложение и добавь фото':'Скопируй запрос вручную');return}
+    try{await navigator.share({files,text:ask.value});say('Если текста нет рядом с фото, вставь его: он скопирован')}catch(e){if(e.name!=='AbortError')say('Не отправилось. Запрос скопирован, фото добавь вручную')}};
+  openInfo('Что приготовить',[el('div',{class:'pics',style:'margin-top:0'},...pics.map(p=>el('img',{src:p.data,alt:'Продукты'}))),others.length?pick('Для кого готовим?',[[me,'Только мне'],...others.map(p=>[p.id,'Мне и: '+p.name])],o,'with',false,()=>{if(!o.with){o.with=me}make()}):null,
+    pick('Что хочется?',WISH.map(x=>[x,x]),o,'wish',true,make),wish,box,btn('big','Отправить в AI-приложение',send),btn('link','Только скопировать запрос',async()=>say(await copy()?'Скопировано':'Скопируй запрос вручную')),el('p',{class:'hint',text:'Рецепты внутри сайта появятся позже. Фото и запрос получит приложение, которое ты выберешь.'})]);make()}
+
 function draw(){app.replaceChildren(...{today:viewToday,log:viewLog,foods:viewFoods,help:viewHelp,enter:viewEnter}[tab]().filter(Boolean));loadPics(app)}
-function nav(){document.querySelector('nav').hidden=tab==='enter';document.querySelectorAll('nav button').forEach(b=>b.dataset.tab===tab?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'))}
+function nav(){document.querySelector('nav').hidden=tab==='enter';document.querySelectorAll('nav [data-tab]').forEach(b=>b.dataset.tab===tab?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'))}
 function show(t){tab=t;nav();draw();scrollTo(0,0)}
 function take(d){data=d;me=d.me;if(!person(who))who=me}
 async function refresh(){if(!token)return;try{take(await call('load',{}));if(!sheet.open&&!$('cam').open&&document.activeElement?.type!=='search')draw()}catch(e){if(token)say('Нет связи, список может быть старым')}}
-document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{show(b.dataset.tab);refresh()});
+document.querySelectorAll('nav [data-tab]').forEach(b=>b.onclick=()=>{show(b.dataset.tab);refresh()});
+$('snap').onclick=snap;
 sheet.onclick=e=>{if(e.target===sheet)sheet.close()};
 let ready=false;document.addEventListener('visibilitychange',()=>{if(ready&&!document.hidden)refresh()});
 async function start(){if(!token)return show('enter');try{take(await call('load',{}));ready=true;show('today')}catch(e){if(token)app.replaceChildren(head('Не открылось'),el('div',{class:'empty',text:e.message}),btn('link','Попробовать ещё раз',start))}}

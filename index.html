@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src blob:; manifest-src 'self'; connect-src https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src blob:; manifest-src 'self'; connect-src https://script.google.com https://script.googleusercontent.com https://world.openfoodfacts.org; base-uri 'none'; form-action 'none'">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -23,12 +23,14 @@
 <nav aria-label="Разделы" hidden>
 <button data-tab="today"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="4"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>Сегодня</button>
 <button data-tab="log"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 6h12M8.5 12h12M8.5 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>Дневник</button>
+<button id="snap" type="button" aria-label="Камера"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.500A2.500 2.500 0 0 1 6.500 6h1.300l1.300-2h5.800l1.300 2h1.300A2.500 2.500 0 0 1 20 8.500v8a2.500 2.500 0 0 1-2.500 2.500h-11A2.500 2.500 0 0 1 4 16.500z"/><circle cx="12" cy="12.300" r="3.600"/></svg></button>
 <button data-tab="foods"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7.5c-2-2-8-1.600-8 5C4 17 7 21 9.500 21c1 0 1.500-.5 2.500-.5s1.500.5 2.500.5C17 21 20 17 20 12.500c0-6.600-6-7-8-5zM12 7.500C12 5 13 3.500 15 3"/></svg>Что можно</button>
 <button data-tab="help"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.500S3.500 15.500 3.500 9.300A4.700 4.700 0 0 1 12 6.600a4.700 4.700 0 0 1 8.500 2.700c0 6.200-8.500 11.200-8.500 11.200z"/></svg>Правила</button>
 </nav>
 <dialog id="sheet" aria-labelledby="sheet-title"></dialog>
 <dialog id="cam" aria-label="Камера"></dialog>
 <script src="config.js"></script>
+<script src="check.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
