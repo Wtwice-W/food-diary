@@ -1,0 +1,39 @@
+'use strict';
+/* Оценка после еды. Хранится в записи: level, full, energy, symptoms («боль, урчание»), power («боль:2»), after, lasted, taste, mood, context, note */
+const FULL=[['1','Голодно'],['2','Мало'],['3','В меру'],['4','Сытно'],['5','Слишком']],ENERGY=[['low','Сонно'],['mid','Обычно'],['high','Бодро']],POWER=['','слабо','средне','сильно'];
+const AFTER=[['0','Сразу'],['0,5','Через 30 мин'],['1','Через час'],['2','Через 2 часа'],['3','Через 3 и больше']],LASTED=[['30 минут','До 30 минут'],['час','Около часа'],['несколько часов','Несколько часов'],['ещё не прошло','Ещё не прошло']];
+const PIC={урчание:'<path d="M3 12c2-4 4-4 6 0s4 4 6 0 4-4 6 0M5 18c1.500-2 3-2 4.500 0s3 2 4.500 0 3-2 4.500 0"/>',боль:'<path d="M13 2.500L5 13.500h6l-1 8 9-12h-6.500z"/>',вздутие:'<circle cx="12" cy="12" r="5"/><path d="M12 3.500V2M12 22v-1.500M3.500 12H2M22 12h-1.500M6 6L5 5M19 19l-1-1M18 6l1-1M5 19l1-1"/>',диарея:'<path d="M12 3c3.500 4.500 6 7.500 6 11a6 6 0 0 1-12 0c0-3.500 2.500-6.500 6-11zM12 17.500a3 3 0 0 0 3-3"/>',тошнота:'<circle cx="12" cy="12" r="9"/><path d="M8 9.500h.01M16 9.500h.01M7.500 16c1.500-2 3-2 4.500 0s3 2 4.500 0"/>',тяжесть:'<path d="M9 8a3 3 0 1 1 6 0M6.500 8h11l2.500 12H4z"/>',изжога:'<path d="M12 3c1 4 6 5.500 6 11a6 6 0 0 1-12 0c0-2.500 1.500-4 2.500-5 .5 1.500 1 2 2 2.500C10.500 8 10.500 5.500 12 3z"/>',
+  low:'<path d="M20 14.500A8.500 8.500 0 1 1 9.500 4a7 7 0 0 0 10.500 10.500z"/>',mid:'<rect x="3" y="8" width="16" height="8.500" rx="2.500"/><path d="M22 11v2.500M6.500 11v2.500M10 11v2.500"/>',high:'<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600L7 7M17 17l1.400 1.400M18.400 5.600L17 7M7 17l-1.400 1.400"/>',
+  yes:'<path d="M12 20S4 15 4 9.300A4.500 4.500 0 0 1 12 6.700a4.500 4.500 0 0 1 8 2.600C20 15 12 20 12 20z"/>',so:'<path d="M5 12h14"/><circle cx="12" cy="12" r="9"/>',nope:'<circle cx="12" cy="12" r="9"/><path d="M8.500 8.500l7 7M15.500 8.500l-7 7"/>'};
+function pic2(k){const s=el('span',{class:'ico','aria-hidden':'true'});s.innerHTML='<svg viewBox="0 0 24 24">'+PIC[k]+'</svg>';return s}
+/* Маленькое лицо для списков */
+function miniFace(level){const x=FACE[level];if(x===undefined)return null;const c=(x-50)*.24,y=52+(x-50)*.02,s=el('span',{class:'feel set mf',style:'--h:'+Math.round(4+x*1.36),'aria-hidden':'true'});s.innerHTML='<svg viewBox="0 0 80 80" class="face"><circle cx="40" cy="40" r="37"/><ellipse cx="28" cy="32" rx="4.500" ry="5.500"/><ellipse cx="52" cy="32" rx="4.500" ry="5.500"/><path d="M24 '+(y-c/2)+' Q40 '+(y+c)+' 56 '+(y-c/2)+'"/></svg>';return s}
+const powers=e=>Object.fromEntries(String(e.power||'').split(',').map(x=>x.split(':')).filter(x=>x.length===2&&+x[1]>0).map(x=>[x[0].trim(),Math.min(3,+x[1])]));
+const pains=e=>{const p=powers(e);return(e.symptoms?e.symptoms.split(', '):[]).map(s=>p[s]?s+' ('+POWER[p[s]]+')':s).join(', ')};
+const label=(a,v)=>(a.find(x=>x[0]===v)||[])[1]||'';
+const afterText=v=>v?label(AFTER,v).toLowerCase()||'через '+v+' ч':'';
+/* Плитки: один ответ, повторное нажатие снимает */
+function tiles(title,opts,o,k,cls,draw1){const g=el('div',{class:'tiles '+cls,role:'group','aria-label':title}),paint=()=>[...g.children].forEach((b,i)=>b.setAttribute('aria-pressed',o[k]===opts[i][0]));
+  opts.forEach(([v,t],i)=>g.append(el('button',{type:'button',on:()=>{o[k]=o[k]===v?'':v;paint()}},draw1(v,i),el('span',{text:t}))));paint();return el('div',{class:'part'},el('span',{class:'lab',text:title}),g)}
+function bowl(i){const s=el('span',{class:'bowl','aria-hidden':'true',style:'--v:'+[8,32,58,80,100][i]+'%'});s.append(el('i'));return s}
+/* По своим же записям: без выводов о причине */
+function before(e){const names=[...new Set(itemsOf(e).map(x=>x.n))],all=data.entries.filter(x=>x.owner===e.owner&&x.id!==e.id&&x.level in FACE);
+  return names.map(n=>{const l=all.filter(x=>itemsOf(x).some(i=>i.n===n)),good=l.filter(x=>FACE[x.level]>=50&&!x.symptoms).length;return{n,all:l.length,good}}).filter(x=>x.all>=3).sort((a,b)=>a.good/a.all-b.good/b.all||b.all-a.all).slice(0,3)}
+function historyBox(e){const l=before(e);if(!l.length)return null;return el('div',{class:'part'},el('span',{class:'lab',text:'Раньше с этой едой'}),el('div',{class:'group'},...l.map(x=>el('div',{class:'row hist'},el('span',{},el('span',{class:'t',text:x.n}),el('span',{class:'s',text:'без жалоб '+x.good+' из '+x.all})),el('span',{class:'dotsline','aria-hidden':'true'},...Array.from({length:Math.min(8,x.all)},(_,i)=>el('i',{class:i<Math.round(x.good/x.all*Math.min(8,x.all))?'g':''})))))))}
+function rateBox(e,short){const later=el('div'),box=el('div',{class:'rate'}),bad=el('div'),alarm=el('div');let open=!!e.symptoms;
+  const redFlag=()=>{const p=powers(e);alarm.replaceChildren(...e.level==='3'||p['боль']===3?[el('div',{class:'err',text:'Чёрный стул, рвота с кровью, обморок или боль не проходит: звоните 113'})]:[])};
+  const signs=()=>{const p=powers(e),old=(e.symptoms?e.symptoms.split(', '):[]).filter(s=>!p[s]),now=()=>[...old,...Object.keys(p)];
+    const save=()=>{e.symptoms=now().join(', ');e.power=Object.entries(p).map(x=>x.join(':')).join(',');when.hidden=!now().length;if(!now().length)e.after=e.lasted='';redFlag()};
+    const g=el('div',{class:'signs',role:'group','aria-label':e.level==='0'||!(e.level in {1:1,2:1,3:1})?'Что-то беспокоило?':'Что именно?'});
+    [...new Set([...SYM,...old])].forEach(s=>{const word=el('small'),b=el('button',{type:'button'},PIC[s]?pic2(s):null,el('span',{class:'nm',text:s[0].toUpperCase()+s.slice(1)}),word,el('span',{class:'lv','aria-hidden':'true'},el('i'),el('i'),el('i')));
+      const look=()=>{const v=p[s]||(old.includes(s)?1:0);b.dataset.v=v;b.setAttribute('aria-pressed',v>0);word.textContent=p[s]?POWER[p[s]]:v?'отмечено':'нет';b.setAttribute('aria-label',s+': '+word.textContent)};
+      b.onclick=()=>{const v=((p[s]||0)+1)%4,i=old.indexOf(s);if(i>=0)old.splice(i,1);if(v)p[s]=v;else delete p[s];look();save()};look();g.append(b)});
+    const own=e.after&&!label(AFTER,e.after)?[[e.after,'Через '+e.after+' ч']]:[],when=el('div',{},pick('Когда началось?',[...own,...AFTER],e,'after'),pick('Сколько длилось?',LASTED,e,'lasted'));when.hidden=!now().length;
+    return el('div',{class:'part'},el('span',{class:'lab',text:g.getAttribute('aria-label')}),g,el('p',{class:'hint',text:'Каждое нажатие сильнее: слабо, средне, сильно, нет.'}),when)};
+  const paint=()=>{const ask=['0','1','2','3'].includes(e.level)||open;bad.replaceChildren(ask?signs():e.level?btn('link','Что-то всё же беспокоило',()=>{open=true;paint()}):'');later.hidden=short&&!e.level;redFlag()};paint();
+  const h=historyBox(e);later.append(tiles('Насколько сытно?',FULL,e,'full','five5',(v,i)=>bowl(i)),tiles('Сколько энергии?',ENERGY,e,'energy','three3',v=>pic2(v)),tiles('Настроение после еды',MOOD,e,'mood','three3',v=>miniFace({good:'4',mid:'0',bad:'2'}[v])),...h?[h]:[]);
+  box.append(el('div',{class:'ask hero'},feelBox(e,'level',paint)),alarm,bad,tiles('Вкусно?',TASTE,e,'taste','three3',v=>pic2({yes:'yes',mid:'so',no:'nope'}[v])),later,pick('Что ещё было?',CTX.filter(x=>x!=='месячные'||person(me)?.cycle==='1').map(x=>[x,x]),e,'context',true),area('Заметка',e,'note','Соус, соль, приправы, магазин, лекарства'));
+  return box}
+function mealHead(e){const t=sum(itemsOf(e)),p=ids(e)[0];return el('div',{class:'mhead'},p?el('img',{alt:'Фото еды','data-pic':p}):el('span',{class:'nopic'},ico('plate')),el('span',{},el('b',{text:e.food}),el('span',{class:'s',text:[dayName(e.date)+', '+e.time,itemsOf(e).length&&int(t.k)+' ккал'].filter(Boolean).join(' · ')})))}
+/* Отдельное окно оценки: только самочувствие, без граммов и фото */
+function openRate(e){e=Object.assign({fresh:[]},e);const h=mealHead(e);openSheet('Как ты после еды?',e,'saveEntry','entries',x=>x.level?'':'Выбери самочувствие',[h,rateBox(e),btn('link','Изменить еду, граммы или фото',()=>openEntry(e))],null,false,true);loadPics(h)}

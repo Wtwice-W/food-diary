@@ -45,4 +45,7 @@ function readLabel(text){const plain=flat(text).replace(/-\s*\n\s*/g,'').replace
   plain.split(/[.!?](?=\s|$)|\n\s*\n/).forEach(p=>{const m=MAY.exec(p);if(!m)main.push(p);else if(/^(pedas|pedu|traces|след)/.test(m[0]))may.push(p);else{main.push(p.slice(0,m.index));may.push(p.slice(m.index))}});
   const has=tagsOf(main.join('\n')),words=(plain.match(/\p{L}{3,}/gu)||[]).length;
   return{ingredients_tags:has,traces_tags:tagsOf(may.join('\n')).filter(t=>!has.includes(t)),ingredients_text:text,words}}
-if(typeof module!=='undefined')module.exports={judge,known,readLabel};
+/* Числа с упаковки: берём первое подходящее после слова, это значения на 100 г */
+function readNutri(text){const t=flat(text).replace(/(\d),(\d)/g,'$1.$2').replace(/\s+/g,' '),out={},n=(k,re,max)=>{const m=re.exec(t);if(m&&+m[1]<=max)out[k]=m[1]};
+  n('k',/(\d{1,3}(?:\.\d)?)\s*(?:kcal|ккал)/,950);n('p',/(?:olbaltumviel\S*|protein\S*|белк\S*)[^\d]{0,12}(\d{1,3}(?:\.\d+)?)/,100);n('f',/(?:tauki\S*|\bfat\b|жир\S*)[^\d]{0,12}(\d{1,3}(?:\.\d+)?)/,100);n('c',/(?:oglhidrat\S*|carbohydrate\S*|углевод\S*)[^\d]{0,12}(\d{1,3}(?:\.\d+)?)/,100);return out}
+if(typeof module!=='undefined')module.exports={judge,known,readLabel,readNutri};
