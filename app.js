@@ -9,14 +9,14 @@ const CTX=['стресс','месячные','плохой сон','болезн
 const $=id=>document.getElementById(id),app=$('app'),msg=$('msg'),sheet=$('sheet');
 const KINDS=[['meat','Мясо'],['fish','Рыба'],['dairy','Молочное'],['grain','Крупы и макароны'],['veg','Овощи'],['fruit','Фрукты'],['bread','Хлеб и выпечка'],['sweet','Сладкое']];
 const EAT={yes:['Ем','ok'],mixed:['По-разному','test'],no:['Не ем','no']},WHY=['не люблю','бывает плохо','запретил врач'];
-let data={entries:[],foods:[],people:[],links:[]},token=recall('token'),me='',who='',drafts={},pics={},tab='today',draft=null,query='',group='ok',timer;
+let data={entries:[],foods:[],people:[],links:[],water:[]},token=recall('token'),me='',who='',drafts={},pics={},tab='today',draft=null,query='',group='ok',timer;
 
 function recall(k){try{return localStorage.getItem(k)||''}catch(e){return''}}
 function keep(k,v){try{v?localStorage.setItem(k,v):localStorage.removeItem(k)}catch(e){}}
 /* Без cookies: Google не выбирает аккаунт, вход только по нашему ключу */
 async function call(fn,arg,ms){let r;try{r=await(await fetch(API,{method:'POST',body:JSON.stringify({fn,arg,token}),credentials:'omit',signal:AbortSignal.timeout?.(ms||45000)})).json()}catch(e){throw Object.assign(new Error('Нет связи, попробуй ещё раз.'),{net:true})}
   if(r.error){if(r.auth&&token)signedOut();throw Object.assign(new Error(r.error),{net:/^Ошибка сервера/.test(r.error)})}return r.data}
-function signedOut(){token='';keep('token','');keep('cache','');queue=[];clearTimeout(again);data={entries:[],foods:[],people:[],links:[]};me=who='';draft=null;drafts={};pics={};if(sheet.open)sheet.close();show('enter')}
+function signedOut(){token='';keep('token','');keep('cache','');queue=[];clearTimeout(again);data={entries:[],foods:[],people:[],links:[],water:[]};me=who='';draft=null;drafts={};pics={};if(sheet.open)sheet.close();show('enter')}
 /* Пароль не покидает телефон: на сервер уходит только вычисленный из него ключ */
 async function secret(login,pass){const t=new TextEncoder(),k=await crypto.subtle.importKey('raw',t.encode(pass),'PBKDF2',false,['deriveBits']),b=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:t.encode('food-diary|'+login),iterations:310000},k,256);return[...new Uint8Array(b)].map(x=>pad(x.toString(16))).join('')}
 const uid=()=>crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,12);
@@ -77,7 +77,7 @@ function askCard(e){const o=asks[e.id]||(asks[e.id]={level:''}),go=btn('big','С
 /* Калории: если продукты ещё не сохранены в записи, оцениваем по названию */
 function itemsOf(e){if(e.items)try{return JSON.parse(e.items)}catch(x){}return e.items===undefined||e.items===''?parseFood(e.food).items:[]}
 const MAC=[['p','protein','Белки'],['c','carbs','Углеводы'],['f','fat','Жиры']],int=x=>Math.round(x).toLocaleString('ru-RU');
-const DRAW={apple:'<path d="M12 8c-2-1.900-7.500-1.500-7.500 4.500C4.500 17 7.300 21 9.700 21c1 0 1.300-.5 2.300-.5s1.300.5 2.300.5c2.400 0 5.200-4 5.200-8.500C19.500 6.500 14 6.100 12 8zM12 7.500C12 5 13.300 3.300 15.500 3"/>',flame:'<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.380-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.500 2 4.900 4 6.500 2 1.600 3 3.500 3 5.500a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.500 2.500 0 0 0 2.500 2.500z"/>',p:'<path d="M14 4.500a5 5 0 0 0-5 5c0 1.500-2.500 3-3.500 4.500a3 3 0 0 0 4.500 4c1.500-1 3-3.500 4.500-3.500a5 5 0 0 0-.5-10zM6 18l-2 2"/>',c:'<path d="M12 21V9M12 12c-3 0-4.500-1.500-4.500-4.500C10.500 7.500 12 9 12 12zM12 12c3 0 4.500-1.500 4.500-4.500C13.500 7.500 12 9 12 12zM12 17.500c-3 0-4.500-1.500-4.500-4.500 3 0 4.500 1.500 4.500 4.500zM12 17.500c3 0 4.500-1.500 4.500-4.500-3 0-4.500 1.500-4.500 4.500zM12 6.500c-1-1-1-2.500 0-3.500 1 1 1 2.500 0 3.500z"/>',f:'<path d="M12 3.500c3 4 5.500 6.700 5.500 10.500a5.500 5.500 0 0 1-11 0c0-3.800 2.500-6.500 5.500-10.500z"/>',plate:'<circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="4"/>'};
+const DRAW={apple:'<path d="M12 8c-2-1.900-7.500-1.500-7.500 4.500C4.500 17 7.300 21 9.700 21c1 0 1.300-.5 2.300-.5s1.300.5 2.300.5c2.400 0 5.200-4 5.200-8.500C19.500 6.500 14 6.100 12 8zM12 7.500C12 5 13.300 3.300 15.500 3"/>',flame:'<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.380-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.500 2 4.900 4 6.500 2 1.600 3 3.500 3 5.500a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.500 2.500 0 0 0 2.500 2.500z"/>',p:'<path d="M14 4.500a5 5 0 0 0-5 5c0 1.500-2.500 3-3.500 4.500a3 3 0 0 0 4.500 4c1.500-1 3-3.500 4.500-3.500a5 5 0 0 0-.5-10zM6 18l-2 2"/>',c:'<path d="M12 21V9M12 12c-3 0-4.500-1.500-4.500-4.500C10.500 7.500 12 9 12 12zM12 12c3 0 4.500-1.500 4.500-4.500C13.500 7.500 12 9 12 12zM12 17.500c-3 0-4.500-1.500-4.500-4.500 3 0 4.500 1.500 4.500 4.500zM12 17.500c3 0 4.500-1.500 4.500-4.500-3 0-4.500 1.500-4.500 4.500zM12 6.500c-1-1-1-2.500 0-3.500 1 1 1 2.500 0 3.500z"/>',f:'<path d="M12 3.500c3 4 5.500 6.700 5.500 10.500a5.500 5.500 0 0 1-11 0c0-3.800 2.500-6.500 5.500-10.500z"/>',cup:'<path d="M6 3.500h12l-1.500 15a2.500 2.500 0 0 1-2.500 2.200h-4a2.500 2.500 0 0 1-2.500-2.200zM6.700 10.500c2-1.300 3.500 1.200 5.300 0s3.300-1.200 5.300 0"/>',plate:'<circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="4"/>'};
 function ico(k,cls){const s=el('span',{class:'ico '+(cls||''),'aria-hidden':'true'});s.innerHTML='<svg viewBox="0 0 24 24">'+DRAW[k]+'</svg>';return s}
 /* Кольца и числа доезжают от прошлого значения; повторный показ того же экрана ничего не дёргает */
 const last={},still=()=>matchMedia('(prefers-reduced-motion:reduce)').matches;
@@ -87,6 +87,13 @@ let day=iso(new Date()),today0=day,page=0,eaten=recall('eaten')==='1';
 const dayOf=n=>{const d=new Date();d.setDate(d.getDate()+n);return d};
 function streak(){const days=new Set(mine('entries').map(e=>e.date));let n=0,i=days.has(iso(new Date()))?0:-1;while(days.has(iso(dayOf(i)))){n++;i--}return n}
 const total=d=>sum(mine('entries').filter(e=>e.date===d).flatMap(itemsOf));
+/* Напитки за день. Ориентир: EFSA, 2 л воды в день женщинам и 2,5 мужчинам вместе с едой, на питьё остаётся примерно 80 % */
+const drunk=()=>(data.water||[]).find(w=>w.owner===who&&w.date===day),sips=[];
+function waterCard(){if(!Array.isArray(data.water))return null;const aim={f:1600,m:2000}[person(who)?.sex]||1800,box=el('div',{class:'card water'});
+  const set=ml=>{const d=day,w=Object.assign({id:'w'+d+'-'+me,date:d},drunk(),{ml:String(Math.min(10000,Math.max(0,ml)))});enqueue('saveWater','water',w);paint()},have=()=>+(drunk()?.ml||0),add=n=>{sips.push([day,n]);set(have()+n)};let own2=false;
+  const paint=()=>{const ml=have(),i=own2?el('input',{type:'text',inputmode:'numeric','aria-label':'Сколько миллилитров',placeholder:'мл'}):null,ok=()=>{const v=Math.round(+i.value.replace(',','.'));if(!(v>0&&v<=3000))return say('Напиши от 1 до 3000 мл');own2=false;add(v)};if(i)i.onkeydown=e=>{if(e.key==='Enter')ok()};
+    box.replaceChildren(el('div',{class:'wt'},ico('cup'),el('span',{},el('b',{text:int(ml)+' мл'}),el('span',{class:'s',text:'выпито, ориентир '+int(aim)+' мл'})),own()&&ml?el('button',{type:'button',class:'undo','aria-label':'Убрать последнее',text:'↶',on:()=>{const k=sips.length-1,n=k>=0&&sips[k][0]===day?sips.pop()[1]:Math.min(100,ml);set(ml-n)}}):''),el('div',{class:'load','aria-hidden':'true'},el('i',{style:'width:'+Math.min(100,ml/aim*100)+'%'})),
+      own()?el('div',{class:'chips'},...own2?[i,btn('','Добавить',ok)]:[...[200,330,500].map(n=>btn('','+ '+n,()=>add(n))),btn('','Другое',()=>{own2=true;paint();box.querySelector('input').focus()})]):'')};paint();return box}
 function week(goal){const box=el('div',{class:'week',role:'group','aria-label':'День'});for(let i=-6;i<=0;i++){const d=dayOf(i),k=iso(d),has=mine('entries').some(e=>e.date===k),b=el('button',{type:'button','aria-pressed':k===day,'aria-label':dayName(k)+(has?', есть записи':''),on:()=>{day=k;draw()}},el('span',{text:d.toLocaleDateString('ru-RU',{weekday:'short'})}),ring('w'+who+k,has?(goal?total(k).k/goal:1):0,has?'':'none',el('i',{text:String(d.getDate())})));box.append(b)}return box}
 function pages(p,t,list){const goal=+p.kcal||0,g=k=>+p[k]||0,flip=()=>{eaten=!eaten;keep('eaten',eaten?'1':'');draw()};
   const show=(x,want,have=Math.round(x))=>!want||eaten?[have,'']:have<=want?[want-have,'осталось']:[have-want,'сверх нормы'],a=show(t.k,goal);
@@ -103,7 +110,7 @@ function meal(e){const t=sum(itemsOf(e)),q=waiting(e.id),pic=ids(e)[0];return el
 function viewToday(){const now=iso(new Date());if(now!==today0){if(day===today0)day=now;today0=now}const p=person(who)||{},all=sorted(),list=all.filter(e=>e.date===day),wait=own()?all.filter(e=>e.level===''):[],n=streak();
   const top=el('header',{class:'home'},el('span',{class:'logo'},el('img',{src:'icon.png',alt:''}),el('h1',{text:'Дневник еды'})),el('span',{class:'side'},el('span',{class:'fire','aria-label':'Дней подряд: '+n},ico('flame'),el('b',{text:String(n)})),person(me)?el('button',{class:'ava',type:'button','aria-label':'Профиль: '+person(me).name,on:openProfile,text:person(me).name.trim()[0].toUpperCase()}):null));
   const row=(t,s,on)=>el('button',{class:'cook',type:'button',style:'width:100%;text-align:left',on},el('span',{},el('span',{class:'t',text:t}),el('span',{class:'s',text:s})),el('span',{class:'s','aria-hidden':'true',text:'›'}));
-  const out=[top,whose(),week(+p.kcal||0),...pages(p,total(day),list)];
+  const out=[top,whose(),week(+p.kcal||0),...pages(p,total(day),list),waterCard()];
   if(own()&&!p.kcal)out.push(row('Рассчитать мою норму','Калории, белки, жиры и углеводы на день',openNorm));
   if(own()&&!p.done)out.push(row('Короткий опрос о еде','1–2 минуты, потом меньше вопросов',()=>openPerson(p)));
   data.links.filter(l=>!l.ok&&!l.mine).forEach(l=>out.push(linkCard(l)));

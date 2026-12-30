@@ -30,6 +30,10 @@ const frame=(img,[x,y,w,h])=>{const W=img.naturalWidth,H=img.naturalHeight;let c
   const d=document.createElement('canvas');d.width=d.height=224;const g=d.getContext('2d',{willReadFrequently:true});g.imageSmoothingQuality='high';g.drawImage(c,0,0,224,224);return g.getImageData(0,0,224,224).data};
 /* Продукты на одном фото */
 async function lookFood(src){return fromUrl(src,async img=>{const a=(await askEye('food',[frame(img,BOXES[0])])).scores;if(clear1(a[0]))return decide(a);return decide([...a,...(await askEye('food',BOXES.slice(1).map(b=>frame(img,b)))).scores])})}
+/* Сильная модель на нашем Cloudflare Worker: понимает холодильник целиком. Включается адресом EYE в config.js */
+function bigEye(){return typeof EYE==='string'&&!!EYE}
+async function lookBig(src){const pic=await fromUrl(src,x=>{let q=.8,d='';do{d=draw2(x,x.naturalWidth,x.naturalHeight,1280).toDataURL('image/jpeg',q);q-=.15}while(d.length>850000&&q>.2);return d});let r;try{r=await(await fetch(EYE,{method:'POST',body:JSON.stringify({pic,token}),credentials:'omit',signal:AbortSignal.timeout?.(60000)})).json()}catch(e){throw new Error('Нет связи с распознаванием.')}if(r.error)throw Object.assign(new Error(r.error),{shown:1});
+  const known=n=>parseFood(n).items.map(i=>i.n),sure=[],other=[];r.data.sure.forEach(n=>{const k=known(n);k.length?sure.push(...k):other.push(n)});return{sure:[...new Set(sure)],other,ask:r.data.unsure.map(u=>({where:u.where,o:[...new Set(u.options.flatMap(n=>known(n).slice(0,1)))]})).filter(u=>u.o.length)}}
 /* Готовое блюдо: до четырёх названий, самое вероятное первым */
 async function lookDish(src){const s=(await fromUrl(src,img=>askEye('dish',[frame(img,BOXES[0]),frame(img,[.15,.15,.7,.7])]))).scores,sum={};s.forEach(o=>Object.entries(o).forEach(([n,v])=>sum[n]=(sum[n]||0)+v/s.length));const r=rank(sum);if(r[0][0]==='-'||r[0][1]<8.5)return[];return r.filter(x=>x[0]!=='-'&&r[0][1]-x[1]<3.5).slice(0,4).map(x=>x[0])}
 if(typeof module!=='undefined')module.exports={decide,rank,clear1};
