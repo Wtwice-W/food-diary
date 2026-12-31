@@ -46,7 +46,7 @@ async function askBig(kind,src){const pics=await fromUrl(src,x=>parts(kind,x.nat
 async function lookBig(src,tell){let d;try{d=await askBig('cook',src)}catch(e){if(!eyeReady())throw e;return lookFood(src,tell)}
   const known=n=>parseFood(n).items.map(i=>i.n),sure=[],other=[];d.sure.forEach(n=>{const k=known(n);k.length?sure.push(...k):other.push(n)});return{sure:[...new Set(sure)],other,ask:d.unsure.map(u=>({where:u.where,o:[...new Set(u.options.flatMap(n=>known(n).slice(0,1)))]})).filter(u=>u.o.length)}}
 /* Тарелка: наша таблица важнее чисел модели, если продукт в ней есть */
-async function lookPlate(src){const d=await askBig('meal',src);return{title:d.title,other:d.other||[],items:d.items.map(x=>{const k=parseFood(x.n).items,one=k.length===1?k[0]:null;return one?Object.assign({},one,{g:x.g,a:1}):{n:x.n[0].toUpperCase()+x.n.slice(1),g:x.g,k:x.k,p:x.p,f:x.f,c:x.c,a:1}})}}
+async function lookPlate(src){const d=await askBig('meal',src);return{title:d.title,other:d.other||[],items:d.items.map(x=>{const k=parseFood(x.n).items,one=k.length===1?k[0]:null;return seenPieces(one?Object.assign({},one,{g:x.g,a:1}):{n:x.n[0].toUpperCase()+x.n.slice(1),g:x.g,k:x.k,p:x.p,f:x.f,c:x.c,a:1},x.q)})}}
 /* Память исправлений: отпечаток фото и имя, которое дал человек. Лежит в телефоне, самих фото тут нет */
 const SAME1=.88,cos8=(a,b)=>{let s=0,x=0,y=0;for(let i=0;i<a.length;i++){s+=a[i]*b[i];x+=a[i]*a[i];y+=b[i]*b[i]}return s/Math.sqrt(x*y||1)};
 let own9=null;const ownAll=()=>{if(own9)return own9;try{own9=JSON.parse(recall('eye-own')||'[]').map(x=>({n:x.n,v:Int8Array.from(atob(x.v),c=>c.charCodeAt(0)<<24>>24)}))}catch(e){own9=[]}return own9};
